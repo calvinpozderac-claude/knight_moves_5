@@ -656,6 +656,8 @@ no opening reaching more than 8,447.
   of exact length. Warm-started from the record, all 131 openings it rated came out at 9,330.
 - **A self-feeding LNS campaign:** 30-minute jobs on random windows, each starting from the best
   tour so far.
+- **An 8-hour NRPA family search on 4 cores:** fresh weights after the first 30–120 moves of either
+  9,330 tour, 5 billion rollouts. Its best was exactly 9,330, found repeatedly; nothing longer.
 
 **The end of the opening is optimal for this position.** `subagents/exact/bridge.cpp` fixes the
 first k moves of the 9,330 tour and tries every strict continuation that reaches the dance-start
