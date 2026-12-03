@@ -10,9 +10,9 @@ small change of t breaks the very next jump. Every record tour in this repo is s
 | Tours considered | Result | Status |
 |---|---|---|
 | **All tours that obey the rules** (no free waits) | **There is no longest tour.** For every W > 286 there is a legal tour of 288 + W minutes, none of whose waits is free. Every length above 574 minutes is achieved exactly. Example: a 100,288-minute tour | Proved (Theorem 1). Machine-checked in Lean: `KM5.no_longest_tour`, `KM5.unbounded`, `KM5.every_length_above_574`, `KM5.longTour_100288` |
-| **Strict tours** (each wait pinned by its own jump) | **T ≤ 15,114 minutes** (Theorem 4), down from 15,606⅚ (Theorem 3) and 24,329 (Theorem 2). The best known is 9,330 | Theorems 2 and 3 are machine-checked in Lean: `KM5.strict_bound3`, `KM5.strict_bound`. Theorem 4 is computer-assisted: an exhaustive search (`tools/prove_bound.cpp`, 84 s) that prunes only with two Lean-proved lemmas, `KM5.strict_prefix_bound` and `KM5.pit_dead`. The record is checked as `KM5.record9329_valid` |
+| **Strict tours** (each wait pinned by its own jump) | **T ≤ 15,114 minutes** (Theorem 4), down from 15,606⅚ (Theorem 3) and 24,329 (Theorem 2). The best known is 9,390 | Theorems 2 and 3 are machine-checked in Lean: `KM5.strict_bound3`, `KM5.strict_bound`. Theorem 4 is computer-assisted: an exhaustive search (`tools/prove_bound.cpp`, 84 s) that prunes only with two Lean-proved lemmas, `KM5.strict_prefix_bound` and `KM5.pit_dead`. The record is checked as `KM5.record9329_valid` |
 
-The exact optimum over strict tours is not known; Theorem 4 puts it between 9,330 and 15,114.
+The exact optimum over strict tours is not known; Theorem 4 puts it between 9,390 and 15,114.
 Attempts to narrow that gap are described in [Attempts to narrow the strict gap](#attempts-to-narrow-the-strict-gap).
 
 **Lean formalization** (`lean/`, Lean 4 + Mathlib). It covers:
@@ -658,6 +658,18 @@ no opening reaching more than 8,447.
   tour so far.
 - **An 8-hour NRPA family search on 4 cores:** fresh weights after the first 30–120 moves of either
   9,330 tour, 5 billion rollouts. Its best was exactly 9,330, found repeatedly; nothing longer.
+
+**The 9,390 record** (found by another session's prefix search with an exact dance replay) reaches
+the 9,330 tour's dance-start shape except that e6, the one point outside the dance, sits 2 above the
+upper group instead of 1. Its last opening sit on d3 therefore sinks 4 instead of 3 (+140), and the
+opening spends 1,215 minutes instead of 1,155; the last 86 moves are the same. The bridge searches
+above had required e6 at exactly its 9,330 height, which is why they could not see this.
+- **Endgame:** the last 21 moves of 9,390 are optimal after its first 160
+  (`subagents/exact/sweep9390_nobound.log`).
+- **Bridge searches:** with e6 left out of the target (`IGNORE=e6`) and every route scored by
+  replaying the rest of the tour, there is no better route into its dance from move 78 on, and none
+  found from move 76 in 90 minutes.
+- **LNS campaign from 9,390:** 6 hours on 3 cores (36 jobs), nothing longer.
 
 **The end of the opening is optimal for this position.** `subagents/exact/bridge.cpp` fixes the
 first k moves of the 9,330 tour and tries every strict continuation that reaches the dance-start
