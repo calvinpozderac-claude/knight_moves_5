@@ -29,8 +29,9 @@ except the exhaustive search of Theorem 4, which prunes only by Lean-proved lemm
 - **Strict tours** (every wait pinned by its own jump, like all the records): T ≤ 15,606⅚ minutes
   (`KM5.strict_bound3`), and T ≤ 67·M + 2,943⅚ for a tour of M moves. The proof charges every
   knocked-out opposite point either for the depth it never reaches or for the climb that rescues it.
-  The earlier bound, 24,329, is `KM5.strict_bound`. The 9,390 record is the best known; the
-  9,330 tour is certified as `KM5.Cert.R9330.valid` (`lean/KnightMoves5/Certs/R9330.lean`). The exact optimum is open.
+  The earlier bound, 24,329, is `KM5.strict_bound`. The 9,390 record is the best known
+  (`KM5.Cert.R9390.valid`, `lean/KnightMoves5/Certs/R9390.lean`: `Valid tour`, `time tour = 9390`), and its
+  last 21 moves are optimal (`subagents/exact/sweep9390_nobound.log`). The exact optimum is open.
 - **Theorem 4 (computer-assisted): strict tours last at most 15,114 minutes.** Theorem 3 holds
   from any partial tour (`KM5.strict_prefix_bound`), and a prefix that ends in a pit cannot be
   finished (`KM5.pit_dead`). An exhaustive search over strict prefixes that prunes only by these

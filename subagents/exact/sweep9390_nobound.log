@@ -1,0 +1,4 @@
+# Exhaustive suffix search of record_9390 (bb.cpp --nobound --alpha 0 --tt 26)
+DONE k=168 0.1s nodes=133639 EXACT suffix optimum from k: 9390
+DONE k=164 4.1s nodes=7845275 EXACT suffix optimum from k: 9390
+DONE k=160 239.3s nodes=432885114 EXACT suffix optimum from k: 9390
