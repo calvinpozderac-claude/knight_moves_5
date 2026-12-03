@@ -29,8 +29,8 @@ except the exhaustive search of Theorem 4, which prunes only by Lean-proved lemm
 - **Strict tours** (every wait pinned by its own jump, like all the records): T ≤ 15,606⅚ minutes
   (`KM5.strict_bound3`), and T ≤ 67·M + 2,943⅚ for a tour of M moves. The proof charges every
   knocked-out opposite point either for the depth it never reaches or for the climb that rescues it.
-  The earlier bound, 24,329, is `KM5.strict_bound`. The 9,330 record is the best known
-  (`KM5.Cert.R9330.valid`, `lean/KnightMoves5/Certs/R9330.lean`), and the exact optimum is open.
+  The earlier bound, 24,329, is `KM5.strict_bound`. The 9,390 record is the best known; the
+  9,330 tour is certified as `KM5.Cert.R9330.valid` (`lean/KnightMoves5/Certs/R9330.lean`). The exact optimum is open.
 - **Theorem 4 (computer-assisted): strict tours last at most 15,114 minutes.** Theorem 3 holds
   from any partial tour (`KM5.strict_prefix_bound`), and a prefix that ends in a pit cannot be
   finished (`KM5.pit_dead`). An exhaustive search over strict prefixes that prunes only by these
@@ -46,8 +46,10 @@ except the exhaustive search of Theorem 4, which prunes only by Lean-proved lemm
 
 | Tour | Minutes | How it was found |
 |---|---|---|
-| `data/tours/record_9330.txt` | **9,330** | Plain strict LNS (`subagents/families/bin/lns.cpp`, `--free 0`) from the 9,329 tour, destroy-and-repair focused on moves 60–130, donors the eight best tours. It took 29 minutes (132,000 iterations, seed 2102). The tour has 181 moves and differs from 9,329 from move 4 on. It is strict, `tools/check_tour.py` accepts it, and Lean checks it (`lean/KnightMoves5/Certs/R9330.lean`: `Valid tour`, `time tour = 9330`) |
+| `data/tours/record_9390.txt` | **9,390** | Prefix-search polisher on a family search run (2026-12-01, `tools/pfx_polish.py` watching `runs/fam4`): a new 9,283 tour from family search v4 got 12 minutes of the prefix search, scored against both its own dance and the 9,330 dance. It found a new climb and merge (prefix 1,075 vs 1,050) that joins the 9,330 dance, whose last 86 moves are unchanged |
+| `data/tours/record_9330.txt` | 9,330 | Plain strict LNS (`subagents/families/bin/lns.cpp`, `--free 0`) from the 9,329 tour, destroy-and-repair focused on moves 60–130, donors the eight best tours. It took 29 minutes (132,000 iterations, seed 2102). The tour has 181 moves and differs from 9,329 from move 4 on. It is strict, `tools/check_tour.py` accepts it, and Lean checks it (`lean/KnightMoves5/Certs/R9330.lean`: `Valid tour`, `time tour = 9330`) |
 | `data/tours/record_9330b.txt` | 9,330 | A second 9,330 tour (183 moves, departs from the record at move 92): NRPA level 4 with fresh weights after the record's first 91 moves |
+| `data/tours/record_9330c.txt` | 9,330 | Prefix search with an exact dance oracle (2026-12-01): LNS changes only the climb and merge, and every prefix is scored by replaying a record's dance move by move from where the merge ends (extra back-and-forth sits where visits allow, skipped ones where they don't), so each score is a real tour. Started from a 181-move tour that tied 9,329; the merge gained one unit of rise and the 9,329 dance is unchanged |
 | `data/tours/record_9329.txt` | 9,329 | Family search v3 (strict tours only), about 2h20m into the run: a visit trial on the 9,328 tour (heavy penalty on visits to d5, f7, f8 and g8 before move 89). No tour avoided them all, but the penalised search itself found this 185-move tour |
 | `data/tours/record_9328.txt` | 9,328 | Family search v3 (strict tours only: no free waits), 33 min into the run: a flip trial (penalty on the a2 and b3 sits) on a 9,165 tour; raw 8,368, then LNS reached 9,328 in 9 min in a new merge class (merge sits e5 e6 f3 f7, groups up to 35) with 1 pair flip vs 8,830. A visit-penalty trial (no prefix visits to d5, g8) independently reached the same family at 9,321 |
 | `data/tours/record_9282.txt` | 9,282 | Family search v2, about 9h30m into the run: a transplant trial on a 9,272 tour (penalty on its c6 and e7 sits toward a 2-flip family's sitters); the run kept no tour free of the penalised sits, so plain LNS started from the penalised best (raw 8,720) and reached 9,282 in 9 min, back in the leading merge (f3/f7, g6/h3; groups up to 36) with a new dance order (0 pair flips, family distance 8 from 9,275 and 10 from 9,279) |
