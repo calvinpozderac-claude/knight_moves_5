@@ -12,3 +12,7 @@ DONE k=76: nodes 2899187756, bridges 29, best bridge T=1155, 952.1s
 TIMEOUT k=70 after 1800 s: nodes 6693060608, no bridge found yet (not complete)
 DONE k=75: nodes 4626411737, bridges 31, best bridge T=1155, 1252.0s (table 2^28)
 TIMEOUT k=74 after 7200 s: nodes 26865565696, 34 bridges found, best T=1155 (not complete)
+# bridge.cpp on record_9390 (IGNORE=e6 RELATIVE=1, each bridge scored by replaying the rest of the tour)
+DONE k=92..82: best whole tour 9390 (the tour's own)
+DONE k=78: nodes 1143664761, bridges 5, best whole tour 9390, 377.9s
+TIMEOUT k=76 after 5400 s: nodes 16579035136, bridges 4, best whole tour 9390 (not complete)
