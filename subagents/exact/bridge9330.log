@@ -22,3 +22,7 @@ DONE k=90: 97 d3 positions, best whole tour 9390
 DONE k=86: 8,461 positions, best 9390
 DONE k=83: 44,671 positions, best 9390
 DONE k=80: nodes 136580386, 8,415,408 positions, best 9390, 46.1s
+DONE k=77: nodes 1474828704, 94,521,876 d3 positions, best whole tour 9390, 597.5s
+# same, template from move 100 (knight on the square it holds after 100 moves; covers the first dance block too)
+DONE k=86: 128,845 positions, best 9390
+DONE k=80: nodes 9045712394, 392,179,160 positions, best whole tour 9390, 4434.0s
