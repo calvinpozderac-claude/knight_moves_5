@@ -16,3 +16,9 @@ TIMEOUT k=74 after 7200 s: nodes 26865565696, 34 bridges found, best T=1155 (not
 DONE k=92..82: best whole tour 9390 (the tour's own)
 DONE k=78: nodes 1143664761, bridges 5, best whole tour 9390, 377.9s
 TIMEOUT k=76 after 5400 s: nodes 16579035136, bridges 4, best whole tour 9390 (not complete)
+# bridge.cpp ANY=1 RELATIVE=1 on record_9390, target square d3 after 94 moves: every continuation that puts
+# the knight on d3, at any altitudes, scored by replaying the 9,390 dance from there
+DONE k=90: 97 d3 positions, best whole tour 9390
+DONE k=86: 8,461 positions, best 9390
+DONE k=83: 44,671 positions, best 9390
+DONE k=80: nodes 136580386, 8,415,408 positions, best 9390, 46.1s

@@ -14,6 +14,8 @@
 //   - depth: at most `extra` moves more than the tour's own bridge (and the visits bound it anyway).
 // IGNORE="e6,..." leaves those squares out of the target (points outside the dance), and every bridge
 // found is scored exactly by replaying the tour's remaining moves (as altitude changes) from it.
+// With ANY=1 every position with the knight on the target's square counts, whatever its altitudes, and
+// is judged only by replaying the rest of the tour (rise pruning must then be off: use RELATIVE=1 too).
 // With RELATIVE=1 the target is the same altitudes relative to the knight at any depth (the rest of the
 // tour only depends on relative altitudes and visits), and the rise-feasibility pruning is off.
 //
@@ -33,7 +35,7 @@ static vector<pair<int, int>> load(const char* f) {  // (delta, q) per move, rep
   return out;
 }
 
-static S target; static int cap[64], maxDepth; static bool RELATIVE = false; static uint64_t IGN = 0;
+static S target; static int cap[64], maxDepth; static bool RELATIVE = false, ANY = false; static uint64_t IGN = 0;
 static vector<pair<int, int>> TAIL;  // the tour's remaining moves as (square, altitude change)
 static long long bestTotal = -1;
 // replay the remaining moves from s with re-derived waits; the tour's total, or -1 if a move breaks
@@ -70,7 +72,7 @@ static void dfs(const S& s, int depth) {
   bool hit = s.pos == target.pos;
   if (hit) {  // RELATIVE=1: the same altitudes relative to the knight (any depth) also count
     int sh = RELATIVE ? s.alt[s.pos] - target.alt[target.pos] : 0;
-    for (int i = 0; i < 64 && hit; i++) hit = (IGN >> i & 1) || s.alt[i] - sh == target.alt[i];
+    if (!ANY) for (int i = 0; i < 64 && hit; i++) hit = (IGN >> i & 1) || s.alt[i] - sh == target.alt[i];
   }
   if (hit) {
     found++;
@@ -91,7 +93,7 @@ static void dfs(const S& s, int depth) {
 }
 
 int main(int argc, char** argv) {
-  init_board(); RELATIVE = getenv("RELATIVE") != nullptr;
+  init_board(); RELATIVE = getenv("RELATIVE") != nullptr; ANY = getenv("ANY") != nullptr;
   if (const char* ig = getenv("IGNORE")) for (const char* p = ig; p[0] && p[1]; p += 3) { IGN |= 1ULL << ((p[0] - 'a') + 8 * (p[1] - '1')); if (!p[2]) break; }
   if (argc < 4) { fprintf(stderr, "usage: %s TOUR K k [extra] [lgTT] [time]\n", argv[0]); return 1; }
   auto tour = load(argv[1]); int K = atoi(argv[2]), k = atoi(argv[3]);
