@@ -26,6 +26,7 @@
 //    from fresh weights (for finishing the openings found with --objective opening)
 //  - --bias B adds B x (minutes the move waits) / 100 to every move's weight (Gibbs-NRPA prior)
 //  - env FORBID="f7,f8,g8": the opening search never jumps to these squares
+//  - env TEMPLATE_PAIRS=FILE TEMPLATE_START=sq: the same, with the dance given as lines "square dz"
 //  - env TEMPLATE=FILE TEMPLATE_FROM=k [TEMPLATE_LAMBDA=0.9]: with --objective opening, score an opening by
 //    replaying FILE's moves k.. (a dance) from wherever the knight reaches their first square, re-deriving
 //    the waits; a replay that reaches h8 is a real tour and scores its exact minutes
@@ -296,6 +297,14 @@ int main(int argc, char** argv) {
   int LEVEL = 3, THREADS = max(1u, std::thread::hardware_concurrency() / 2), SEEDADAPT = 10, AMIN = 0, AMAX = 0;
   double TIME = 0, SEEDBEST = 0; bool WATCH = false, WARM = true; string poolFile; long long POOLMIN = 0; int SEEDTOP = 0; double SEEDALPHA = -1;
   unsigned RNG = 1; string seedFile, outFile = "nrpa_best.txt", prefixFile;
+  if (const char* tp = getenv("TEMPLATE_PAIRS")) {  // a dance given directly as lines "square dz", starting on TEMPLATE_START
+    FILE* f = fopen(tp, "r"); if (!f) { fprintf(stderr, "cannot open %s\n", tp); exit(1); }
+    char sq[8]; int dz; char line[256];
+    while (fgets(line, sizeof line, f)) if (line[0] != '#' && sscanf(line, "%2s %d", sq, &dz) == 2) TMPL.push_back({(sq[0] - 'a') + 8 * (sq[1] - '1'), dz});
+    fclose(f); const char* st = getenv("TEMPLATE_START"); TSTART = (st[0] - 'a') + 8 * (st[1] - '1');
+    if (getenv("TEMPLATE_LAMBDA")) TLAMBDA = atof(getenv("TEMPLATE_LAMBDA"));
+    printf("template: %zu dance moves from %s, starting on %s\n", TMPL.size(), tp, nm(TSTART).c_str());
+  }
   if (const char* tf = getenv("TEMPLATE")) {
     vector<Mv> tv = read_partial(tf); int from = getenv("TEMPLATE_FROM") ? atoi(getenv("TEMPLATE_FROM")) : 0;
     if (getenv("TEMPLATE_LAMBDA")) TLAMBDA = atof(getenv("TEMPLATE_LAMBDA"));
