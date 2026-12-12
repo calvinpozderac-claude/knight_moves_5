@@ -100,3 +100,22 @@ Logs: `table8130.log`, `table8130b.log`, `table8123.log`, `sweep1.log`, `sweep2.
   - NRPA on complete tours from the 26-move prefix (3 threads, 90 minutes) reached only 7,132.
   Taking the cheap sink further needs a new opening built around it, plus a dance that uses the freed
   f7/g8/f8 visits.
+
+## Reserve points, dance-start perturbations, and LNS from the cheap sink
+- **Reserve points (new idea).** A dance sit raises its opposite point by 4 wherever that point is. A point
+  far *below* the dance therefore rises into the groups instead of being knocked out, and by the identity
+  T = Σ(start − end altitude) + Σ rises it then counts in full. At 9,390's move 94, moving one opposite of an
+  early sitter down gives (dance replay, exact):
+  - e6 to −30 or lower: +161 (+183 with the extra opening sink);
+  - e5 to −32: +156; f5 to −42: +137; f6 to −44: +132; g6, g7, h6 and h7 never pay.
+  The point must sit about 4k + 2s levels below the groups, where k is its partner's sits and s the sits
+  until the partner's last one, so 22 or more. Reaching that takes a detour of about 25 moves, a staircase
+  back up, and as many visits; 9,390 has only about 10 visits unused. So the idea does not pay inside this
+  family.
+- **Small changes to the dance start.** Shifting any one point by up to 8 levels at moves 60, 80 or 94
+  and replaying the dance gains at most +10 minutes (e6 sunk by 6). The dance is tight to its opening.
+- **LNS from the cheap h8 sink.** `lnsfix` (from `subagents/families/bin`) held the 26-move prefix fixed and
+  used the records as donors. 4 runs × 90 minutes reached 8,443, 8,114, 7,954 and 7,913
+  (`data/openings/cheap_h8_sink_lns_8443.txt`, strict and checked). None of the records could be grafted
+  onto the prefix. The 8,443 tour has a different shape: a 66-move opening worth only 620 minutes, then a
+  dance that starts on the right side.
