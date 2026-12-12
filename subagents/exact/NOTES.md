@@ -74,3 +74,29 @@ Logs: `table8130.log`, `table8130b.log`, `table8123.log`, `sweep1.log`, `sweep2.
    from k≈130 of 8130 takes seconds to minutes, and a shorter suffix takes milliseconds.
 4. **Macro moves** (sit + landing + up to 2 zero-wait hops) for the middle dance. The dance bound can be
    made admissible within that model, so the middle dance could be solved exactly in the model.
+
+## Visit budget of the 9,390 record, and the cheap h8 sink (`wclimb.cpp`)
+- **Where the minutes come from.** In 9,390, moves 1–94 (the opening) give 1,063 minutes, about 11 per
+  move. Moves 95–181 (the dance) give about 96 per move. The dance sits on the left and top squares
+  (a2–a8, b2–b8, c3–c8, d3–d8, e7, e8, f7, f8, g8), with delta 4 per sit, while the two groups shrink
+  from 34/28 to 17/16.
+- **The cap on the dance.** Each opposite pair can give at most one sitter with 3 sits, so the dance has
+  at most 31 × 3 = 93 sits. Ideally that is about 9,960 minutes. 9,390 loses 7 of those sits to opening
+  visits on dance squares (f7 ×2, g8 ×2, f8, d3, d5). Most of them come from the climb that sinks h8:
+  the knight first reaches h8's height on f8 at move 31, and h8 falls from 17 to 6 by move 41.
+- **The new idea.** Sitting sinks every point at the knight's height, wherever it is. So the knight only
+  needs to reach h8's height somewhere; it does not need to visit h8's neighbourhood. `wclimb` runs an
+  iterative-deepening search by cost, where a move costs 1 if it lands on a dance square.
+  - With no dance-square visits (cost 0) or one visit (cost 1), there is no way to sink h8 within 22
+    moves after move 12.
+  - With cost 2 there is a 14-move climb: a sit on f8 with delta 9 drops h8 from 17 to 8 by move 26,
+    using only g8 and f8 (`data/openings/cheap_h8_sink_26.txt`). 9,390 spends 4 by move 41.
+- **Why this did not become a longer tour.**
+  - The 26-move prefix cannot be joined to 9,390's opening, because its visits break that tour's
+    visit caps.
+  - An exact bridge search finds no cheaper way to 9,390's state at move 41 or 48. A relative bridge
+    (any heights with the same shape) from move 20 to move 48 timed out after 4.2 billion nodes with
+    none found.
+  - NRPA on complete tours from the 26-move prefix (3 threads, 90 minutes) reached only 7,132.
+  Taking the cheap sink further needs a new opening built around it, plus a dance that uses the freed
+  f7/g8/f8 visits.
