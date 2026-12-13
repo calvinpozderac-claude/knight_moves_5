@@ -44,7 +44,7 @@
   NEW_RECORD_<m>.txt for the first one found; the rest are in tmp/*/fw_pool_*.txt).
 
 ## Conclusion
-- Best **9,286**, checker ok=True, maxvisits=3, unnecessary=[] (`NEW_RECORD_9286.txt` = data/tours/record_9286.txt).
+- Best **9,286**, checker ok=True, maxvisits=3, unnecessary=[] (`NEW_RECORD_9286.txt` = data/tours/freewait_9286.txt).
 - The free-wait gain on this line is a single local move: the sit after the b7 -> c5 block transition moved onto
   b7 (group 17 instead of 16), +4 on every tour with that transition. Everything else is rigid: 0 spread over
   ~470 fnrpa runs (rngs 1-8, 101-112, 119-122, 201-206, 301-308). More needs new dance block orders with in-group

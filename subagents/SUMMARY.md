@@ -107,7 +107,7 @@ Commands: `subagents/prior/NOTES.md` (scripts `r3c.sh`, `r4.sh`, `r5.sh`, `fw_mu
   their scripts.
 
 ## Update: rounds 5-9 (final)
-**Final record: 9,290 minutes** (`data/tours/record_9290.txt`, 178 moves, free waits at moves 90, 92 and 152;
+**Final record: 9,290 minutes** (`data/tours/freewait_9290.txt`, 178 moves, free waits at moves 90, 92 and 152;
 `tools/check_tour.py`: ok=True, maxvisits=3, unnecessary=[]).
 
 | Record | Agent | Method |

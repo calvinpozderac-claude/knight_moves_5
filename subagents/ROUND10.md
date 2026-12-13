@@ -1,6 +1,6 @@
 # Round 10: one agent, target the lost sits
 
-Record: **9,290** (`data/tours/record_9290.txt`, checker ok). Tools: `subagents/sfl/` (LNS with free sinks inside
+Record: **9,290** (`data/tours/freewait_9290.txt`, checker ok). Tools: `subagents/sfl/` (LNS with free sinks inside
 the search and an exact necessity check; `NOTES.md` there), `subagents/families/bin/` (dlns penalty LNS, polish,
 bb), `subagents/tour_anatomy.py FILE` (every sit with its group size, visits per point, sits per point, final
 altitudes).
