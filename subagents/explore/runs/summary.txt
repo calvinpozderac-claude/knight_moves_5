@@ -1,0 +1,97 @@
+A_f_-2_0_b1_8033_14 0  | in/f_-2_0_b1_8297_12.txt: 154 moves, 8297 minutes (replay 82
+A_f_-3_-1_b1_8607_8 0  | done it 40000 acc 4702 best 8607 restarts 12
+A_f_-2_0_b1_8297_12 0  | done it 40000 acc 5709 best 8297 restarts 8
+A_f_-2_0_b1_8127_13 0  | done it 40000 acc 5356 best 8127 restarts 13
+A_f_-3_-1_c2_8595_7 0 [561s it 29077] ADJ BEST 8518 (raw 8518 pen 0) | done it 40000 acc 6635 best 8595 restarts 9
+A_f_-3_-1_c2_8607_6 0  | done it 40000 acc 4552 best 8607 restarts 14
+A_f_-4_-2_c2_8524_4 0  | done it 40000 acc 5589 best 8524 restarts 6
+A_f_-3_-1_c2_8703_5 9 [618s it 22915] ADJ BEST 8744 (raw 8744 pen 0) | done it 40000 acc 6553 best 8744 restarts 3
+B0_f_-2_0_b1_8033_14p 0 [964s it 24652] ADJ BEST 7493 (raw 7493 pen 0) | done it 30000 acc 3875 best 8033 restarts 28
+B0_f_-2_0_b1_8127_13p 0 [520s it 14925] ADJ BEST 7274 (raw 7274 pen 0) | done it 30000 acc 5028 best 8127 restarts 16
+B0_f_-3_-1_b1_8607_8p 0 [225s it 10779] ADJ BEST 7369 (raw 7369 pen 0) | done it 30000 acc 3462 best 8607 restarts 18
+B0_f_-2_0_b1_8297_12p 0 [888s it 22583] ADJ BEST 7408 (raw 7408 pen 0) | done it 30000 acc 4199 best 8297 restarts 16
+B0_f_-3_-1_b1_8607_8r 52 [499s it 29382] ADJ BEST 8462 (raw 8462 pen 0) | done it 30000 acc 3687 best 8462 restarts 8
+B0_f_-2_0_b1_8033_14r 10 [161s it 7359] ADJ BEST 8297 (raw 8297 pen 0) | done it 30000 acc 4166 best 8297 restarts 10
+B0_f_-3_-1_c2_8595_7p 0 [390s it 28497] ADJ BEST 7704 (raw 7704 pen 0) | done it 30000 acc 4604 best 8595 restarts 16
+B0_f_-3_-1_c2_8607_6p 0 [363s it 22472] ADJ BEST 7214 (raw 7214 pen 0) | done it 30000 acc 3731 best 8607 restarts 19
+B0_f_-2_0_b1_8127_13r 27 [1021s it 27024] ADJ BEST 7908 (raw 7908 pen 0) | done it 30000 acc 5175 best 7908 restarts 5
+B0_f_-2_0_b1_8297_12r 33 [639s it 20721] ADJ BEST 7808 (raw 7808 pen 0) | done it 30000 acc 5044 best 7808 restarts 6
+B0_f_-3_-1_c2_8595_7r 7 [83s it 6723] ADJ BEST 7935 (raw 7935 pen 0) | done it 30000 acc 3954 best 7935 restarts 8
+B0_f_-3_-1_c2_8607_6r 1 [559s it 29336] ADJ BEST 8535 (raw 8535 pen 0) | done it 30000 acc 5068 best 8595 restarts 7
+B0_f_-3_-1_c2_8703_5p 0 [512s it 28833] ADJ BEST 8005 (raw 8005 pen 0) | done it 30000 acc 4348 best 8703 restarts 16
+B0_f_-5_-3_b1_8546_11p 0 [124s it 7286] ADJ BEST 7807 (raw 7807 pen 0) | done it 30000 acc 3525 best 8546 restarts 14
+B0_f_-4_-2_c2_8524_4p 0 [1108s it 29366] ADJ BEST 7472 (raw 7472 pen 0) | done it 30000 acc 5178 best 8524 restarts 9
+B0_f_-3_-1_c2_8703_5r 19 [415s it 15202] ADJ BEST 8412 (raw 8412 pen 0) | done it 30000 acc 4450 best 8412 restarts 4
+B0_f_-4_-2_c2_8887_3p 0 [425s it 13172] ADJ BEST 7909 (raw 7909 pen 0) | done it 30000 acc 3267 best 8887 restarts 10
+B0_f_-5_-3_b1_8546_11r 36 [379s it 20779] ADJ BEST 8603 (raw 8603 pen 0) | done it 30000 acc 4015 best 8603 restarts 9
+B0_f_-4_-2_c2_8524_4r 34 [210s it 8624] ADJ BEST 8524 (raw 8524 pen 0) | done it 30000 acc 4301 best 8524 restarts 4
+B0_f_-5_-3_b1_8553_10p 0 [589s it 29764] ADJ BEST 8259 (raw 8259 pen 0) | done it 30000 acc 4569 best 8553 restarts 19
+B0_f_-5_-3_b1_8546_11r 32 [308s it 18483] ADJ BEST 8450 (raw 8450 pen 0) | done it 30000 acc 4263 best 8450 restarts 6
+B0_f_-4_-2_c2_8887_3r 32 [666s it 22497] ADJ BEST 8457 (raw 8457 pen 0) | done it 30000 acc 3467 best 8457 restarts 7
+B0_f_-5_-3_b1_8553_10p 0 [573s it 29764] ADJ BEST 8259 (raw 8259 pen 0) | done it 30000 acc 4569 best 8553 restarts 19
+B0_f_-4_-2_c2_8524_4r 32 [514s it 19579] ADJ BEST 8715 (raw 8715 pen 0) | done it 30000 acc 4600 best 8715 restarts 3
+B0_f_-5_-3_b1_8604_9p 0 [536s it 27124] ADJ BEST 7700 (raw 7700 pen 0) | done it 30000 acc 2483 best 8604 restarts 26
+R_-3_-1_c2_4 4 [49s it 2145] ADJ BEST 8443 (raw 8443 pen 0) | done it 60000 acc 9338 best 8443 restarts 11
+R_-6_-4_c2_0 1 [2075s it 58792] ADJ BEST 8716 (raw 8716 pen 0) | done it 60000 acc 9399 best 8716 restarts 15
+R_-4_-2_c2_3 0  | done it 60000 acc 6619 best 8457 restarts 23
+R_-4_-2_c2_1 14 [229s it 4327] ADJ BEST 8983 (raw 8983 pen 0) | done it 44171 acc 6678 best 8983 restarts 8
+R_-3_-1_c2_2 8 [1279s it 58906] ADJ BEST 8515 (raw 8515 pen 0) | done it 60000 acc 8061 best 8515 restarts 19
+R_-3_-1_c2_4i 4 [222s it 8874] ADJ BEST 8582 (raw 8582 pen 0) | done it 60000 acc 8425 best 8582 restarts 15
+R_-5_-3_c2_3 27 [1187s it 44509] ADJ BEST 8673 (raw 8673 pen 0) | done it 60000 acc 9038 best 8673 restarts 12
+R_-7_-5_c2_0 39 [1263s it 43622] ADJ BEST 8621 (raw 8621 pen 0) | done it 60000 acc 8098 best 8621 restarts 15
+D0_8983p 0 [195s it 4649] ADJ BEST 7659 (raw 7659 pen 0) | done it 25936 acc 4079 best 8983 restarts 40
+R8983b 0  | done it 42018 acc 6555 best 8983 restarts 8
+D1_8983p 0 [1163s it 20358] ADJ BEST 8425 (raw 8425 pen 0) | done it 21217 acc 3245 best 8983 restarts 10
+D0_8983r 47 [1136s it 25172] ADJ BEST 8724 (raw 8724 pen 0) | done it 26494 acc 3900 best 8724 restarts 5
+D2_8983p 0 [958s it 20560] ADJ BEST 8258 (raw 8258 pen 0) | done it 26194 acc 3792 best 8983 restarts 14
+S_-5_-3_c2_3 0  | done it 60000 acc 8614 best 8673 restarts 11
+S_-6_-4_c2_0 0  | done it 60000 acc 8267 best 8778 restarts 18
+S_-5_-3_c2_2 2 [285s it 5957] ADJ BEST 8945 (raw 8945 pen 0) | done it 49187 acc 6857 best 8945 restarts 9
+S_-4_-2_c2_0 0  | done it 42954 acc 6699 best 8983 restarts 8
+E0_-4_-2_c2_0p 0 [1055s it 20696] ADJ BEST 8184 (raw 8184 pen 0) | done it 23831 acc 4118 best 8983 restarts 12
+E1_-4_-2_c2_0p 0 [1111s it 19439] ADJ BEST 7610 (raw 8210 pen 600) | done it 21088 acc 3565 best 8983 restarts 6
+E0_-5_-3_c2_2p 0 [781s it 13716] ADJ BEST 8915 (raw 8915 pen 0) | done it 21261 acc 3326 best 8937 restarts 10
+S_-4_-2_c2_2 7 [1244s it 23077] ADJ BEST 8797 (raw 8797 pen 0) | done it 44649 acc 7023 best 8797 restarts 5
+E0_-4_-2_c2_0r 19 [202s it 3820] ADJ BEST 8983 (raw 8983 pen 0) | done it 21538 acc 3386 best 8983 restarts 1
+E1_-4_-2_c2_0r 42 [717s it 12866] ADJ BEST 8925 (raw 8925 pen 0) | done it 22050 acc 3429 best 8925 restarts 1
+E0_-5_-3_c2_2r 1 [404s it 7477] ADJ BEST 8929 (raw 8929 pen 0) | done it 23024 acc 3639 best 8929 restarts 2
+E1_-5_-3_c2_2p 0 [251s it 5608] ADJ BEST 8002 (raw 8002 pen 0) | done it 26092 acc 3542 best 8937 restarts 17
+E0_-6_-4_c2_0p 0 [1200s it 26197] ADJ BEST 8053 (raw 8053 pen 0) | done it 26200 acc 4189 best 8778 restarts 21
+E1_-6_-4_c2_0p 0 [1123s it 29478] ADJ BEST 8066 (raw 8066 pen 0) | done it 30000 acc 4320 best 8778 restarts 13
+E1_-5_-3_c2_2r 30 [589s it 12238] ADJ BEST 8945 (raw 8945 pen 0) | done it 24644 acc 3375 best 8945 restarts 7
+E1_-6_-4_c2_0r 4 [699s it 25097] ADJ BEST 8434 (raw 8434 pen 0) | done it 30000 acc 3966 best 8434 restarts 6
+E0_-6_-4_c2_0r 40 [1074s it 28950] ADJ BEST 8840 (raw 8840 pen 0) | done it 30000 acc 4547 best 8840 restarts 5
+S2_-4_-2_c2_0 0  | done it 43786 acc 6875 best 8983 restarts 5
+G0_-4_-2_c2_0p 0 [790s it 20170] ADJ BEST 6630 (raw 6630 pen 0) | done it 30000 acc 3481 best 8983 restarts 18
+G0_-5_-3_c2_2p 0 [676s it 28792] ADJ BEST 7796 (raw 7796 pen 0) | done it 30000 acc 4256 best 8937 restarts 26
+G0_-4_-2_c2_0r 19 [210s it 9132] ADJ BEST 7727 (raw 7727 pen 0) | done it 30000 acc 3402 best 7727 restarts 7
+G1_-4_-2_c2_0p 0 [1153s it 28810] ADJ BEST 7649 (raw 7649 pen 0) | done it 29996 acc 3314 best 8983 restarts 16
+Bn_-3_-1_b1_0 0  | done it 60000 acc 6812 best 8607 restarts 19
+Bn_-5_-3_b1_0 4 [743s it 41741] ADJ BEST 8609 (raw 8609 pen 0) | done it 60000 acc 6817 best 8609 restarts 21
+Bn_-2_0_b1_0 0  | done it 60000 acc 8496 best 8297 restarts 13
+C1_-5_-3_c2_0p 0 [556s it 20776] ADJ BEST 8374 (raw 8374 pen 0) | done it 30000 acc 4560 best 9080 restarts 9
+C2_-5_-3_c2_0p 0 [194s it 6960] ADJ BEST 8228 (raw 8228 pen 0) | done it 30000 acc 4765 best 9080 restarts 29
+Bn_0_2_b1_0 0  | done it 51261 acc 7337 best 8162 restarts 21
+S2_-6_-4_c2_0 0  | done it 60000 acc 8422 best 8778 restarts 19
+C1_-5_-3_c2_0r 3 [3s it 86] ADJ BEST 9080 (raw 9080 pen 0) | done it 30000 acc 4311 best 9080 restarts 4
+C2_-5_-3_c2_0r 2 [4s it 87] ADJ BEST 9080 (raw 9080 pen 0) | done it 30000 acc 4586 best 9080 restarts 3
+C0_-4_-2_c2_0p 0 [855s it 21832] ADJ BEST 7228 (raw 7828 pen 600) | done it 30000 acc 5332 best 8983 restarts 8
+C1_-4_-2_c2_0p 0 [674s it 20576] ADJ BEST 8505 (raw 8505 pen 0) | done it 30000 acc 5171 best 8983 restarts 29
+C1_-6_-4_c2_0p 0 [478s it 20804] ADJ BEST 7543 (raw 7543 pen 0) | done it 30000 acc 3647 best 8778 restarts 24
+C0_-6_-4_c2_0p 0 [965s it 28901] ADJ BEST 7230 (raw 7230 pen 0) | done it 30000 acc 5236 best 8778 restarts 8
+C0_-6_-4_c2_0r 0 [480s it 23659] ADJ BEST 8778 (raw 8778 pen 0) | done it 30000 acc 3747 best 8857 restarts 8
+C1_-6_-4_c2_0r 21 [322s it 12690] ADJ BEST 8334 (raw 8334 pen 0) | done it 30000 acc 4007 best 8334 restarts 7
+C0_-4_-2_c2_0r 19 [401s it 10939] ADJ BEST 8983 (raw 8983 pen 0) | done it 30000 acc 4716 best 8983 restarts 3
+C1_-4_-2_c2_0r 2 [4s it 85] ADJ BEST 8983 (raw 8983 pen 0) | done it 30000 acc 4482 best 8983 restarts 4
+B0_f_-5_-3_c2_9080_1p 0 [198s it 6230] ADJ BEST 7654 (raw 7654 pen 0) | done it 30000 acc 4276 best 9080 restarts 13
+B0_f_-5_-3_c2_9080_2p 0 [911s it 29697] ADJ BEST 8372 (raw 8372 pen 0) | done it 30000 acc 5200 best 9080 restarts 10
+B0_f_0_2_b1_8162_15p 0 [450s it 16225] ADJ BEST 7164 (raw 7164 pen 0) | done it 30000 acc 4330 best 8162 restarts 14
+B0_f_0_2_b1_8130_16p 0 [778s it 20781] ADJ BEST 7408 (raw 7408 pen 0) | done it 30000 acc 4782 best 8130 restarts 27
+B0_f_-5_-3_c2_9080_2r 28 [187s it 5957] ADJ BEST 8848 (raw 8848 pen 0) | done it 30000 acc 5309 best 8848 restarts 3
+B0_f_-5_-3_c2_9080_1r 21 [1017s it 29857] ADJ BEST 8593 (raw 8593 pen 0) | done it 30000 acc 4827 best 8593 restarts 7
+B0_f_0_2_b1_8130_16r 5 [9s it 197] ADJ BEST 8130 (raw 8130 pen 0) | done it 30000 acc 4633 best 8130 restarts 8
+B0_f_0_2_b1_8162_15r 14 [462s it 15192] ADJ BEST 8162 (raw 8162 pen 0) | done it 30000 acc 4340 best 8162 restarts 11
+B1_f_-2_0_b1_8033_14p 1 [874s it 29035] ADJ BEST 6719 (raw 6719 pen 0) | done it 30000 acc 4519 best 8097 restarts 22
+H_8857 0 [1162s it 53217] ADJ BEST 8656 (raw 8656 pen 0) | done it 60000 acc 7719 best 8857 restarts 11
+B1_f_-2_0_b1_8127_13p 0 [960s it 26880] ADJ BEST 6726 (raw 6726 pen 0) | done it 30000 acc 4402 best 8127 restarts 21
+B1_f_-2_0_b1_8033_14r 23 [515s it 28087] ADJ BEST 7940 (raw 7940 pen 0) | done it 30000 acc 4644 best 7940 restarts 5

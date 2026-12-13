@@ -105,3 +105,34 @@ Commands: `subagents/prior/NOTES.md` (scripts `r3c.sh`, `r4.sh`, `r5.sh`, `fw_mu
 - `check_tour.py` reads only integers and a/b fractions; decimal waits are silently dropped.
 - Records in `data/tours/` are permanent copies. Agents' own `NEW_RECORD_*` files may be renamed or removed by
   their scripts.
+
+## Update: rounds 5-9 (final)
+**Final record: 9,290 minutes** (`data/tours/record_9290.txt`, 178 moves, free waits at moves 90, 92 and 152;
+`tools/check_tour.py`: ok=True, maxvisits=3, unnecessary=[]).
+
+| Record | Agent | Method |
+|---|---|---|
+| 8,484 → 8,605 | lns84 | polish + LNS on the user's AlphaZero tour (new family) |
+| 8,609 | lns84 | polish + LNS on AlphaZero 8,537-8,553 |
+| 8,812 → 8,830 | families, f5push | penalty LNS forced a new dance family (F5, d-file sitter), then same-family LNS |
+| (user, main) 8,842 → 9,279 | user's family search | penalty rebuilds, order/flip trials, new merges |
+| 9,282 | polish92, graft92 | 9,275's merge + 9,279's dance |
+| 9,286 | fw93 | sound free-wait pass: one free sink at a dance block change, sink x (n_prev - n_next) |
+| 9,290 | sfl | LNS with free sinks inside the search and an exact necessity check (1,423/1,423 validation cases agree with the checker) |
+
+What stopped working: polish on fresh LNS output; penalty rebuilds (75+ rules) all return to the 9,282 sitter
+set; the after-search free-wait pass is a fixed point at 9,286 (74 ties). The one lever still producing gains when
+the runs stopped was sound free-wait LNS focused on the merge. All runs are stopped.
+
+## Rules update (2026-11-18): no free waits
+The user ruled that free waits break the game's rules. Tours 9,286-9,947 all use free waits and no longer count.
+The best valid (strict) tour is **9,282** (`data/tours/record_9282.txt`). The freesit agent was redirected to
+strict-only search (free waits disabled, saver requires `strict_check.py` STRICT).
+
+## Final state (2026-11-19)
+**Best strict tour: 9,330 minutes** (`data/tours/strict_record_9330.txt`; checker ok, STRICT, 179 moves), +1 over the
+user's 9,329 from main. Found by a hot strict LNS on the merge (moves 15-99) from 9,328 with 9,329/9,328 donors.
+Strict-only work after the no-free-wait ruling: sit-insertion operator (insweep), pair exclusions, dance block-order beam
+(reproduces the record dance exactly from the dance start), two-stage merge+dance search, and merge LNS scored by the
+dance beam (~7,000 candidates). All plateau at 9,330; the dance appears saturated for the current merges, so further
+gains need a structurally different climb/merge. All runs stopped (agent hit its weekly usage limit).

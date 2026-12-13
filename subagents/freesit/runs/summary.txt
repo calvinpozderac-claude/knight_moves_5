@@ -1,0 +1,277 @@
+A3 0  done it 40000 acc 3174 best 9290 restarts 3
+A1 0  done it 40000 acc 3398 best 9290 restarts 2
+A2 0  done it 40000 acc 3273 best 9290 restarts 2
+A4 0  done it 40000 acc 3312 best 9290 restarts 2
+B3 2 9226 done it 40000 acc 2915 best 9226 restarts 3
+B1 7 9290 done it 40000 acc 2876 best 9290 restarts 2
+B4 2 9290 done it 40000 acc 3531 best 9290 restarts 1
+B2 2 9286 done it 40000 acc 3811 best 9286 restarts 3
+C4 0  done it 40000 acc 3186 best 9290 restarts 3
+C1 0  done it 40000 acc 3389 best 9290 restarts 2
+C3 0  done it 40000 acc 3217 best 9290 restarts 3
+C2 0  done it 40000 acc 3065 best 9290 restarts 2
+C10 0  done it 40000 acc 2894 best 9290 restarts 3
+C12 0  done it 40000 acc 3137 best 9290 restarts 2
+C9 0  done it 40000 acc 3099 best 9290 restarts 4
+C11 0  done it 40000 acc 3367 best 9290 restarts 2
+C16 0  done it 40000 acc 3092 best 9290 restarts 3
+C13 0  done it 40000 acc 3427 best 9290 restarts 2
+C15 0  done it 40000 acc 3681 best 9290 restarts 3
+C14 0  done it 40000 acc 3415 best 9290 restarts 3
+H3 0  done it 64009 acc 6975 best 9290 restarts 21923
+H2 0  done it 69758 acc 7468 best 9290 restarts 11
+H1 0  done it 57357 acc 6170 best 9290 restarts 10
+H4 0  done it 53966 acc 7462 best 9290 restarts 2585
+I2 1 9290 done it 60000 acc 5057 best 9290 restarts 13
+I3 0  done it 36126 acc 4691 best 9078 restarts 2
+I1 1 9103 done it 53365 acc 5274 best 9103 restarts 3
+I4 2 9295 done it 29499 acc 3829 best 9295 restarts 3
+J1 1 9297 done it 30101 acc 3795 best 9297 restarts 4
+J2 0  done it 27354 acc 3211 best 9294 restarts 2
+J3 1 9294 done it 30057 acc 3882 best 9294 restarts 2
+J4 3 9209 done it 42601 acc 4090 best 9209 restarts 4
+J5 2 9295 done it 31203 acc 4090 best 9295 restarts 9
+J6 1 9295 done it 30445 acc 4201 best 9295 restarts 27
+K1 0  done it 29430 acc 3769 best 9297 restarts 4
+K2 0  done it 29806 acc 3295 best 9297 restarts 2
+K3 0  done it 29177 acc 3370 best 9297 restarts 1
+L1 0  done it 35877 acc 4393 best 9297 restarts 9783
+L2 5 9307 done it 35888 acc 4487 best 9307 restarts 4
+L3 2 9300 done it 37471 acc 4525 best 9300 restarts 1
+N1 12 9513 done it 31636 acc 4176 best 9513 restarts 4
+N2 0  done it 27364 acc 2825 best 9307 restarts 2
+N4 2 9337 done it 33610 acc 4322 best 9337 restarts 2
+N3 2 9310 done it 35107 acc 4250 best 9310 restarts 3
+P1 4 9387 done it 28462 acc 3823 best 9387 restarts 4
+P2 2 9384 done it 30240 acc 3449 best 9384 restarts 0
+P3 1 9386 done it 33471 acc 4301 best 9386 restarts 3
+P4 3 9389 done it 34554 acc 4482 best 9389 restarts 2
+Q2 3 9520 [190s] it 2000 acc 281 cur 9498 best 9520 temp 24.5 elite 40 gains 94/87/114/161/8/0/4/120/0/0 acc 43/94/64/21/7/3/22/20/3/4
+Q4 0  [114s] it 2000 acc 270 cur 9178 best 9513 temp 39.8 elite 40 gains 12/11/15/63/0/0/69/60/0/0 acc 38/57/66/26/2/6/28/27/3/17
+Q1 9 9713 [358s it 4491] NEW BEST 9713 (op 2 i 20 D 3) len 166
+Q3 3 9519 [47s it 956] NEW BEST 9519 (op 2 i 32 D 4) len 168
+R2 17 9774 done it 32664 acc 4275 best 9774 restarts 5
+R1 8 9724 done it 23158 acc 3158 best 9724 restarts 3
+R3 6 9724 done it 32145 acc 3767 best 9724 restarts 3
+R4 15 9718 done it 28446 acc 3315 best 9718 restarts 1508
+S2 0  done it 15916 acc 2228 best 9724 restarts 1
+S1 2 9811 done it 19287 acc 2415 best 9811 restarts 1
+S3 0  done it 24796 acc 2746 best 9724 restarts 7
+S4 5 9781 done it 25472 acc 2929 best 9781 restarts 1
+U1 3 9937 done it 20192 acc 2568 best 9937 restarts 5
+U3 0  done it 24932 acc 2511 best 9811 restarts 12
+U4 0  done it 24905 acc 2647 best 9811 restarts 3
+U2 3 9936 done it 19383 acc 2406 best 9936 restarts 2
+V1 5 9943 done it 21840 acc 2867 best 9943 restarts 3
+V3 0  done it 25136 acc 2932 best 9936 restarts 5
+V2 1 9937 done it 21874 acc 2731 best 9937 restarts 0
+V4 1 9941 done it 26231 acc 2834 best 9941 restarts 4
+W3 0  done it 24680 acc 2707 best 9943 restarts 5
+W2 0  done it 16305 acc 2023 best 9943 restarts 1
+W4 0  done it 25879 acc 2708 best 9943 restarts 2
+W1 0  done it 21565 acc 2706 best 9943 restarts 3
+X1 0  done it 25459 acc 2757 best 9943 restarts 3
+X2 0  done it 26291 acc 2747 best 9943 restarts 2
+X3 0  done it 26555 acc 2995 best 9943 restarts 13
+X4 0  done it 26160 acc 2507 best 9943 restarts 4
+T3 0  [1169s] it 18000 acc 2358 cur 9385 best 9774 temp 1.5 elite 40 gains 504/306/121/32/10/12/245/670/6/0 acc 383/543/537/249/35/29/197/132/29/224
+T2 3 9779 [908s it 10726] NEW BEST 9779 (op 7 a 35 c 37 d 67 b 71) len 175
+T4 1 9775 [1271s] it 20000 acc 2189 cur 9774 best 9775 temp 60.0 elite 40 gains 253/216/1178/26/2/10/73/698/4/0 acc 340/491/516/195/44/28/178/187/17/193
+T1 3 9778 [1262s] it 16000 acc 2177 cur 9572 best 9778 temp 45.7 elite 40 gains 89/467/529/30/4/4/140/538/36/1 acc 338/555/501/226/28/22/187/180/20/120
+Ydiv11_9913 11 9941 done it 26878 acc 3430 best 9941 restarts 0
+Ydiv1_9934 2 9937 done it 25411 acc 3287 best 9937 restarts 1
+Ydiv10_9938 1 9940 done it 25992 acc 3116 best 9940 restarts 2
+Ydiv0_9943 0  done it 26105 acc 3230 best 9943 restarts 1
+Ydiv2_9867 6 9938 done it 13634 acc 1628 best 9938 restarts 0
+Ydiv3_9940 2 9944 done it 14337 acc 1752 best 9944 restarts 0
+Ydiv4_9860 6 9871 done it 15238 acc 1929 best 9871 restarts 0
+Ydiv5_9939 1 9943 done it 14165 acc 1775 best 9943 restarts 1
+Z3 0  done it 16596 acc 1961 best 9943 restarts 1052
+Z4 0  done it 16022 acc 1682 best 9943 restarts 2
+Z2 0  done it 16956 acc 1431 best 9943 restarts 0
+Z1 0  done it 17579 acc 1528 best 9943 restarts 1
+Z6 0  done it 31270 acc 3280 best 9943 restarts 7012
+Z7 0  done it 32961 acc 2586 best 9943 restarts 3
+Z5 0  done it 30981 acc 2927 best 9943 restarts 5
+Z8 0  done it 31079 acc 3455 best 9943 restarts 3
+ZR3 15 9936 done it 29649 acc 3919 best 9936 restarts 1
+ZR5 1 9942 done it 25167 acc 3189 best 9942 restarts 2
+ZR6 18 9937 done it 25221 acc 3141 best 9937 restarts 1
+ZR9 0  done it 25108 acc 3273 best 9944 restarts 4
+AA1 0  done it 24191 acc 3334 best 9944 restarts 22
+AA2 1 9945 done it 29940 acc 2768 best 9945 restarts 2
+AA3 0  done it 25311 acc 3412 best 9944 restarts 20
+AA4 0  done it 24849 acc 3545 best 9944 restarts 61
+AA5 0  done it 28175 acc 2956 best 9944 restarts 7
+AA6 0  done it 19382 acc 2765 best 9944 restarts 4
+AA7 0  done it 23450 acc 3059 best 9944 restarts 1
+AA8 1 9945 done it 25567 acc 2761 best 9945 restarts 26
+LB1 0  done it 115770 acc 12871 best 9945 restarts 16580
+LA1 0  done it 112816 acc 11007 best 9945 restarts 15
+LB2 0  done it 126177 acc 12350 best 9945 restarts 32915
+LA2 0  done it 96036 acc 12632 best 9945 restarts 15
+MA2 25 9940 done it 78314 acc 10117 best 9940 restarts 12
+MA3 8 9945 done it 83215 acc 10870 best 9945 restarts 36
+MA1 6 9945 done it 86292 acc 11201 best 9945 restarts 13
+MA4 2 9945 done it 77365 acc 10391 best 9945 restarts 36
+NP1 0  done it 53135 acc 6395 best 9945 restarts 12222
+NP4 0  done it 45246 acc 5504 best 9945 restarts 7
+NR4 0  in/div0_9943.txt: 178 moves, 9943 minutes (replay 9943)
+NP3 0  done it 45475 acc 5652 best 9945 restarts 1716
+NP2 0  done it 48554 acc 5670 best 9945 restarts 14212
+NR1 3 9947 done it 40714 acc 5328 best 9947 restarts 8
+NR3 2 9945 done it 41491 acc 5442 best 9945 restarts 9
+NR2 7 9945 done it 38261 acc 4910 best 9945 restarts 4
+CH2p 0  done it 62071 acc 7231 best 9947 restarts 4
+CH4p 0  done it 58755 acc 7141 best 9947 restarts 6
+CH3p 0  done it 56897 acc 6564 best 9947 restarts 15
+CH1p 0  done it 67402 acc 7816 best 9947 restarts 11315
+CH1r 2 9943 [1477s] it 28000 acc 3580 cur 9876 best 9943 temp 36.7 elite 40 gains 305/635/1582/346/10/32/147/1029/185/72 acc 572/886/863/394/34/56/293/285/30/167
+CH4r 0  [1766s] it 38000 acc 4974 cur 9934 best 9947 temp 7.1 elite 40 gains 231/435/1511/452/14/65/379/2011/12/0 acc 784/1297/1169/521/64/60/428/429/47/175
+CH3r 1 9947 [1694s] it 34000 acc 4588 cur 9938 best 9947 temp 13.7 elite 40 gains 574/1443/2051/558/7/21/867/1876/8/0 acc 720/1160/1166/458/64/50/374/366/37/193
+CH2r 3 9945 [1742s] it 34000 acc 4467 cur 9939 best 9945 temp 13.7 elite 40 gains 370/1617/1242/435/0/28/592/1289/12/0 acc 694/1137/1056/492/49/54/360/378/46/201
+CH6p 0  [2s it 46] ADJ BEST 8745 (raw 9745 pen 1000)
+CH8p 0  [8s it 186] ADJ BEST 9938 (raw 9938 pen 0)
+CH5p 0  [33s it 880] ADJ BEST 8531 (raw 9531 pen 1000)
+CH7p 0  start in/t47_3.txt: 175 moves, 9947 minutes
+sC4p 0  done it 100000 acc 13619 best 9282 restarts 10
+sC1p 0  done it 100000 acc 12481 best 9282 restarts 31
+sC2p 0  done it 100000 acc 14194 best 9282 restarts 15
+sC3p 0  done it 100000 acc 13100 best 9282 restarts 7490
+sC4r 0  done it 100000 acc 11926 best 9282 restarts 16
+sC1r 7 9282 done it 100000 acc 11753 best 9282 restarts 24
+sC2r 0  done it 100000 acc 11715 best 9282 restarts 21
+sC3r 4 9282 done it 100000 acc 11508 best 9282 restarts 19
+sP1 0  done it 100000 acc 10937 best 9282 restarts 8
+sC5p 0  done it 100000 acc 13116 best 9282 restarts 14
+sC6p 0  done it 100000 acc 13177 best 9282 restarts 9
+sC7p 0  done it 100000 acc 11859 best 9282 restarts 26
+sP2 0  done it 100000 acc 11795 best 9282 restarts 22
+sC6r 3 9282 done it 100000 acc 11470 best 9282 restarts 15
+sC5r 0  done it 100000 acc 11882 best 9282 restarts 20
+sC7r 20 9282 done it 100000 acc 11627 best 9282 restarts 12
+sP3 0  done it 100000 acc 9894 best 9282 restarts 7
+sP4 1 9282 done it 100000 acc 11998 best 9282 restarts 19
+sD2p 0  done it 100000 acc 13885 best 9282 restarts 13
+sD1p 0  done it 100000 acc 14857 best 9282 restarts 14630
+sD3p 0  done it 100000 acc 12246 best 9282 restarts 16404
+sD4p 0  done it 100000 acc 10747 best 9282 restarts 15
+sD2r 0  done it 100000 acc 11653 best 9282 restarts 20
+sD1r 41 9242 done it 100000 acc 13245 best 9242 restarts 15
+sD3r 3 9282 done it 100000 acc 11466 best 9282 restarts 18
+sD4r 0  done it 100000 acc 12025 best 9282 restarts 23
+sD5p 0  done it 100000 acc 14550 best 9282 restarts 13
+sD6p 0  done it 100000 acc 8547 best 9282 restarts 31
+sQ3 0  done it 150000 acc 20159 best 9282 restarts 202
+sD6r 7 9282 done it 100000 acc 11589 best 9282 restarts 21
+sD5r 1 9282 done it 100000 acc 11782 best 9282 restarts 14
+sQ6 0  done it 150000 acc 20409 best 9282 restarts 215
+sF_fam14_9274 5 9282 done it 100000 acc 11396 best 9282 restarts 19
+sF_fam7_9277 1 9282 done it 100000 acc 11421 best 9282 restarts 21
+sB3 0  done it 100000 acc 8275 best 9282 restarts 9
+sB0 0  done it 100000 acc 8399 best 9282 restarts 6
+sF_fam17_9268 1 9282 done it 100000 acc 11607 best 9282 restarts 23
+sF_fam4_9282 0  done it 100000 acc 12090 best 9282 restarts 16
+sB6 0  done it 100000 acc 8294 best 9282 restarts 10
+sB9 0  done it 100000 acc 8435 best 9282 restarts 8
+sF_fam6_9279 2 9282 done it 100000 acc 11764 best 9282 restarts 24
+sF_fam8_9277 1 9279 done it 100000 acc 12189 best 9279 restarts 23
+sH_fam8_9277 1 9279 done it 100000 acc 12275 best 9279 restarts 21
+sH_fam6_9279 0  done it 100000 acc 12423 best 9279 restarts 17
+sJ_fam8_9277_d5p 0  done it 100000 acc 12554 best 9277 restarts 38758
+sK4 0  done it 100000 acc 8117 best 9329 restarts 7
+sK1 0  done it 100000 acc 12142 best 9329 restarts 17
+sK3 1 9329 done it 100000 acc 12074 best 9329 restarts 18
+sK2 0  done it 100000 acc 11664 best 9329 restarts 7
+sL_f7p 0  done it 100000 acc 13614 best 9329 restarts 25816
+sL_g8p 0  done it 100000 acc 12837 best 9329 restarts 40762
+sL_g6p 0  done it 100000 acc 12284 best 9329 restarts 41722
+sK5 1 9329 done it 100000 acc 11788 best 9329 restarts 6
+sL_f7r 9 9329 done it 100000 acc 11519 best 9329 restarts 22
+sL_g8r 5 9329 done it 100000 acc 11750 best 9329 restarts 16
+sL_g6r 2 9329 done it 100000 acc 11982 best 9329 restarts 15
+sL_h3p 0  done it 100000 acc 8333 best 9329 restarts 9
+sK6 1 9329 done it 100000 acc 9843 best 9329 restarts 7
+sL_f1p 0  done it 100000 acc 14081 best 9329 restarts 10
+sL_h3r 0  done it 100000 acc 11806 best 9329 restarts 22
+sM_f7p 1 9329 done it 100000 acc 13442 best 9329 restarts 22976
+sL_c1p 0  done it 100000 acc 12485 best 9329 restarts 10
+sL_f1r 1 9329 done it 100000 acc 12185 best 9329 restarts 12
+sM_f7r 28 9329 done it 100000 acc 11664 best 9329 restarts 18
+sM_g8p 1 9329 done it 100000 acc 14134 best 9329 restarts 39235
+sL_c1r 0  done it 100000 acc 11738 best 9329 restarts 19
+sL_f8p 0  done it 100000 acc 13972 best 9329 restarts 7
+sM_g8r 5 9329 done it 100000 acc 11943 best 9329 restarts 17
+sL_d5p 0  done it 100000 acc 12978 best 9329 restarts 30605
+sK7 0  done it 100000 acc 13657 best 9329 restarts 123
+sL_f8r 0  done it 100000 acc 11534 best 9329 restarts 17
+sL_d5r 21 9329 done it 100000 acc 12288 best 9329 restarts 14
+sN2p 0  done it 100000 acc 13807 best 9329 restarts 40740
+sN1p 0  done it 100000 acc 12734 best 9329 restarts 36141
+sN3p 0  done it 100000 acc 14063 best 9329 restarts 41823
+sN2r 2 9329 done it 100000 acc 11597 best 9329 restarts 16
+sN1r 23 9329 done it 100000 acc 11046 best 9329 restarts 15
+sN3r 27 9329 done it 100000 acc 11331 best 9329 restarts 19
+sN4p 0  done it 100000 acc 13170 best 9329 restarts 29965
+sN6p 1 9329 done it 100000 acc 14269 best 9329 restarts 38663
+sN5p 0  done it 100000 acc 12936 best 9329 restarts 42433
+sN4r 29 9329 done it 100000 acc 11536 best 9329 restarts 17
+sN6r 3 9329 done it 100000 acc 11816 best 9329 restarts 15
+sN5r 68 9329 done it 100000 acc 11683 best 9329 restarts 23
+sO_150_g8f8 0  done it 100000 acc 13351 best 9329 restarts 7
+sO_150_g6g8 0  done it 100000 acc 13393 best 9329 restarts 6
+sO_150_f7f8 0  done it 100000 acc 13280 best 9329 restarts 7
+sO_300_g8f8 0  done it 100000 acc 13040 best 9329 restarts 6
+sO_300_f7f8 0  done it 100000 acc 13530 best 9329 restarts 6
+sO_300_g6g8 0  done it 100000 acc 13176 best 9329 restarts 6
+sO_500_g8f8 0  done it 100000 acc 13013 best 9329 restarts 7
+sO_300_g6g8r 1 9328 done it 100000 acc 12420 best 9328 restarts 26
+sO_500_f7f8 0  done it 100000 acc 13349 best 9329 restarts 7
+sO_500_g6g8 0  done it 100000 acc 13621 best 9329 restarts 8
+sO_500_g6g8r 17 9329 done it 100000 acc 12211 best 9329 restarts 13
+sS1_4 1 9329 done it 60000 acc 8709 best 9329 restarts 13
+sS1_1 0  done it 60000 acc 8728 best 9329 restarts 59
+sS1_3 0  done it 60000 acc 8540 best 9329 restarts 15
+sS1_2 2 9330 done it 60000 acc 9777 best 9330 restarts 55
+sS1_5 0  done it 60000 acc 9389 best 9329 restarts 89
+sS1_6 1 9329 done it 60000 acc 10026 best 9329 restarts 95
+sS1_8 1 9329 done it 60000 acc 8748 best 9329 restarts 17
+sS1_7 0  done it 60000 acc 7641 best 9329 restarts 30
+sS2_1 0  done it 60000 acc 9613 best 9330 restarts 57
+sS2_3 0  done it 60000 acc 9903 best 9330 restarts 113
+sS2_2 0  done it 60000 acc 8947 best 9330 restarts 14
+sS2_4 1 9330 done it 60000 acc 9175 best 9330 restarts 58
+sS2_5 0  done it 60000 acc 8792 best 9330 restarts 104
+sS2_6 0  done it 60000 acc 8988 best 9330 restarts 73
+sS3_1 0  done it 60000 acc 9332 best 9330 restarts 55
+sS3_2 1 9329 done it 60000 acc 9299 best 9329 restarts 46
+sS3_3 0  done it 60000 acc 9904 best 9330 restarts 54
+sS3_4 2 9330 done it 60000 acc 9220 best 9330 restarts 45
+sS3_5 0  done it 60000 acc 9469 best 9330 restarts 52
+sS3_6 1 9330 done it 60000 acc 9684 best 9330 restarts 59
+sS4_1 0  done it 60000 acc 10476 best 9330 restarts 133
+sS4_2 2 9330 done it 60000 acc 9428 best 9330 restarts 122
+sS4_3 0  done it 60000 acc 10220 best 9330 restarts 177
+sS4_4 2 9330 done it 60000 acc 10668 best 9330 restarts 166
+sS4_5 0  done it 60000 acc 10114 best 9330 restarts 58
+sS4_6 2 9330 done it 60000 acc 9639 best 9330 restarts 65
+sS4_7 1 9330 done it 60000 acc 9746 best 9330 restarts 57
+sS4_8 1 9330 done it 60000 acc 10245 best 9330 restarts 129
+sS5_1 0  done it 60000 acc 9472 best 9330 restarts 63
+sS5_2 0  done it 60000 acc 9136 best 9330 restarts 62
+sS5_3 0  done it 60000 acc 9498 best 9330 restarts 59
+sS5_4 0  done it 60000 acc 9391 best 9330 restarts 74
+sS5_5 0  done it 60000 acc 8996 best 9330 restarts 64
+sS5_6 0  done it 60000 acc 9283 best 9330 restarts 67
+sML_c 0 MLNS done it 640 evals 568 best 9330
+sML_b 0 MLNS done it 573 evals 546 best 9330
+sML_a 0 MLNS done it 580 evals 516 best 9330
+sML_d 0 MLNS done it 724 evals 637 best 9329
+sML_e 0 MLNS done it 593 evals 568 best 9330
+sML_f 0 MLNS done it 651 evals 590 best 9328
+sML_h 0 MLNS done it 590 evals 557 best 9330
+sML_g 0 MLNS done it 659 evals 590 best 9330
+sML_k 0 MLNS done it 529 evals 776 best 9330
+sML_l 0 MLNS done it 516 evals 831 best 9328
+sML_j 0 MLNS done it 550 evals 743 best 9330
+sML_i 0 MLNS done it 581 evals 821 best 9330
