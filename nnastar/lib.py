@@ -41,6 +41,12 @@ def lib():
             'km_astar_found': (i64, [C.c_char_p, i64]),
             'km_astar_tree_samples': (i64, [vp, i64]),
             'km_astar_set_novelty': (None, [d]),
+            'km_astar_gc': (None, []),
+            'km_astar_refill': (i64, []),
+            'km_astar_disk_refill': (i64, [i64]),
+            'km_astar_spill_dir': (None, [C.c_char_p, d]),
+            'km_astar_trim': (None, []),
+            'km_astar_trim_reserve': (None, [i64]),
             'km_astar_heap_export': (i64, [i64, i64, i, vp]),
             'km_astar_heap_import': (None, [i64, vp, i64]),
             'km_astar_heap_rebuild': (None, []),
@@ -120,7 +126,7 @@ class Workers:
 
 class AStar:
     STAT_NAMES = ['expansions', 'children', 'finishes', 'dead', 'dup', 'stale', 'gc', 'prune', 'nodes', 'open', 'best',
-                  'maxdepth', 'dedup', 'dedup_clears', 'top_f', 'lazy', 'raised', 'dead_out', 'proven']
+                  'maxdepth', 'dedup', 'dedup_clears', 'top_f', 'lazy', 'raised', 'dead_out', 'proven', 'dropped', 'drop_f', 'reserve', 'spilled', 'restored', 'disk', 'disk_bytes', 'disk_out', 'disk_in']
 
     def __init__(self, prefix_file='', prefix_len=0, max_nodes=400_000_000, max_open=40_000_000, dedup_log2=27):
         r = lib().km_astar_init(prefix_file.encode(), prefix_len, max_nodes, max_open, dedup_log2)
@@ -135,9 +141,27 @@ class AStar:
         lib().km_astar_push(slot, ptr(f), len(f))
 
     def stats(self):
-        o = np.zeros(24)
+        o = np.zeros(32)
         lib().km_astar_stats(ptr(o))
         return dict(zip(self.STAT_NAMES, o.tolist()))
+
+    def gc(self):
+        lib().km_astar_gc()
+
+    def refill(self):
+        return lib().km_astar_refill()
+
+    def disk_refill(self, want):
+        return lib().km_astar_disk_refill(int(want))
+
+    def spill_dir(self, path, cap_bytes):
+        lib().km_astar_spill_dir(path.encode(), float(cap_bytes))
+
+    def trim(self):
+        lib().km_astar_trim()
+
+    def trim_reserve(self, keep):
+        lib().km_astar_trim_reserve(int(keep))
 
     def best(self):
         buf = C.create_string_buffer(1 << 20)
