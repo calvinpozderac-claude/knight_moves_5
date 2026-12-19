@@ -2,7 +2,7 @@
 CXX      ?= g++
 CXXFLAGS ?= -O3 -march=native -ffast-math -std=c++17
 
-all: build/az build/opening_search build/nrpa build/libnnastar.so
+all: build/az build/opening_search build/nrpa build/snrpa build/libnnastar.so
 
 build/az: src/az.cpp src/eng.h
 	@mkdir -p build
@@ -31,3 +31,7 @@ build/heur_search: src/heur_search.cpp src/eng.h
 
 build/reach_lab: src/reach_lab.cpp src/heur_search.cpp src/eng.h
 	g++ -O3 -march=native -std=c++17 -pthread -o $@ src/reach_lab.cpp
+
+build/snrpa: src/snrpa.cpp src/eng.h
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) -pthread -o $@ src/snrpa.cpp
