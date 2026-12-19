@@ -107,6 +107,45 @@ many more level-4 searches (see below); a 32-thread machine can run about 30 an 
 
 Check them all exactly (fractions, every rule) with `python3 tools/verify_tours.py`.
 
+## Tours with no unlimited waits (rules of 2026-12-14)
+
+As worded, the necessity rule allows a wait that can be lengthened without limit
+(`data/tours/unbounded_demo_32moves.txt`: its move-27 wait can be any positive length except 28 and
+56). Besides strict tours, we search for the longest tours under two rules:
+
+1. **gt:** for every wait t there is a longer wait t′ > t that makes the tour illegal.
+2. **ceil:** no wait can be lengthened without limit.
+
+A wait before a jump to a level point (a "free sink") is allowed when a later move pins it: lengthen it
+and some later jump no longer has the exact altitude difference it needs. Strict tours pass both rules.
+`tools/rule_check.py` checks both exactly, in fractions (`-v` lists every sink as pinned, capped or free).
+
+| Tour | Minutes | How it was found |
+|---|---|---|
+| `data/tours/rules_9497.txt` | **9,497** | Rule-aware AlphaZero tree (`src/mz3.cpp` + `nnastar/azrule.py`, 2026-12-15): 24 strict actions plus 32 free sinks of 1–4 units, every finish checked exactly against both rules. Found inside the tree in its second phase, after one round of deep-search pushes and training. Free sinks at moves 18, 55, 62, 68 and 78, each pinned by a later move |
+| `data/tours/rules_9464.txt` | 9,464 | Rule search driver (`tools/rule_search.py`): whole-tour LNS job (`src/rulelns.cpp`, `--rule gt`) |
+| `data/tours/rules_9463.txt` | 9,463 | Prefix LNS with an exact template-dance oracle that rejects free sinks failing the rules (`src/rplns.cpp`, `--prefix`) from the 9,398 tour: new moves 46–95, same last 87 moves |
+| `data/tours/rules_9399.txt` | 9,399 | Rule search driver, whole-tour LNS job (`--rule ceil`) |
+| `data/tours/rules_9398.txt` | 9,398 | Rule search driver, whole-tour LNS job (`--rule gt`) |
+| `data/tours/rules_9393.txt` | 9,393 | Prefix LNS from family 39 (strict 9,328): a new opening joined to the 9,392 dance |
+| `data/tours/rules_9392.txt` | 9,392 | Whole-tour LNS from the strict 9,390 record, 26 minutes in: two 1-unit free sinks (moves 18 and 75) |
+
+**Where it stands (2026-12-19).** None of the searches since then found anything longer than 9,497:
+- **Driver jobs:** prefix and whole-tour LNS jobs from 187 tour families.
+- **Max-sink pass:** every free sink lengthened as far as the rules allow (`tools/maxsink.py`).
+- **Blind run:** an AlphaZero tree started from scratch, which stalled at 7,970.
+- **Fractional heights:** a build with altitudes in 1/720720 units (`-DHS=720720`), where any whole-minute wait is legal. The best tour it found was 9,433.
+
+Nine different tours now reach exactly 9,497. Eight of them share 9,497's last 88 moves and differ only in the climb.
+`tools/tour_anatomy.py` splits a tour as T = 421 + 64F + R − Ψ:
+- **F (floor descent):** 182 units for 9,497.
+- **R (rise of opposite points):** 375.
+- **Ψ (height stranded above the final floor):** 2,947.
+
+The dance (moves 92–179) is two interleaved groups two units apart. Each sit sinks the knight's group by 4. Each new sitting point strands its opposite point, so the groups shrink from 62 points to 33. That puts the dance close to its limit of about 8,700 minutes.
+
+The largest remaining loss is the climb: it visits dance points (a2, d5, f7 twice, f8, g8 twice) while bringing h8 down from 17. Those 7 visits are dance sits lost, worth roughly 500–600 minutes. The driver's visit-trial jobs penalise exactly those visits.
+
 ## Layout
 
 ```
@@ -116,6 +155,11 @@ src/nrpa.cpp               Nested Rollout Policy Adaptation search
 src/nnastar.cpp, nnastar/  NN-guided A* search: data generation, value network, search (found 8,002)
 tools/dance_cpsat.py       experimental exact (CP-SAT) planner for the dance phase; not competitive yet
 tools/reroute_zero_wait.py keeps a tour's sitting moves but re-routes its zero-wait stretches to free visits
+tools/rule_check.py        exact check of the two no-unlimited-wait rules (gt, ceil)
+tools/rule_search.py       driver for rule-aware LNS jobs (src/rulelns.cpp, src/rplns.cpp) with a thermal governor
+tools/tour_anatomy.py      T = 421 + 64F + R - Psi breakdown, dance size and lost dance sits
+tools/maxsink.py           lengthens free sinks as far as both rules allow
+src/mz*.cpp, nnastar/az*.py AlphaZero tree search (shared tree; mz3/azrule.py are rule-aware and found 9,497)
 train/az_train.py          training loop (NumPy; or PyTorch with --backend torch)
 train/torch_backend.py     GPU trainer: same network, same Adam, same weight file
 tools/                     exact checker, tour verifier, tour harvester and selector, PyTorch parity check

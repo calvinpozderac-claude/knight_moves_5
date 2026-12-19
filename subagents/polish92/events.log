@@ -1,0 +1,49 @@
+23:17:05 polish P9275 start on in/record_9275.txt (9275) wmax 12 time 720
+23:23:03 polish P9275 end: 9275 done: best 9275 minutes after 358s -> pol/P9275_best.txt
+23:23:12 polish P9271 start on in/record_9271.txt (9271) wmax 12 time 600
+23:33:12 polish P9271 end: 9271 done: best 9271 minutes after 600s -> pol/P9271_best.txt
+23:33:12 polish P9268 start on in/record_9268.txt (9268) wmax 12 time 600
+23:39:29 polish P9268 end: 9268 done: best 9268 minutes after 377s -> pol/P9268_best.txt
+23:45:49 exact E9275: proven from move 153 of 175
+23:50:34 exact E9271: proven from move 151 of 175
+23:55:17 exact E9268: proven from move 151 of 175
+23:55:17 q1 done
+23:55:18 lns L s921 start 9275 focus 1 152 0.85
+00:05:35 lns L s921 end:  done it 60000 acc 7040 best 9275 restarts 4
+00:05:35 lns L s922 start 9275 focus 1 152 0.85
+00:15:38 lns L s922 end:  done it 60000 acc 7143 best 9275 restarts 4
+00:15:38 lns L s923 start 9275 focus 1 152 0.85
+00:25:26 lns L s923 end:  done it 60000 acc 6968 best 9275 restarts 5
+00:25:26 lns L s924 start 9275 focus 1 152 0.85
+00:30:55 q4 start (restart after container reboot; donors + penalty92 9,275s b8a997d6, 23904b34)
+00:30:55 lns L s924 start 9275 focus 1 152 0.85
+00:47:08 lns L s924 end:  done it 60000 acc 6876 best 9275 restarts 4
+00:47:08 lns L s927 start 9275 focus 1 154 0.85
+01:02:58 lns L s927 end:  done it 60000 acc 6621 best 9275 restarts 3
+01:02:58 lns L s925 start 9271 focus 1 150 0.85
+01:21:34 lns L s925 end:  done it 80000 acc 9107 best 9271 restarts 6
+01:21:34 lns L s926 start 9268 focus 1 150 0.85
+01:36:25 lns L s926 end: 9275 done it 60000 acc 7038 best 9275 restarts 6
+moves=177 ok=True T=9275 ok maxvisits=3 maxwait=148 unnecessary=[]
+01:36:26 q4 done
+07:03:50 polish P9279 start on in/record_9279.txt (9279) wmax 12 time 900
+07:09:33 polish P9279 end: 9279 done: best 9279 minutes after 343s -> pol/P9279_best.txt
+moves=177 ok=True T=9279 ok maxvisits=3 maxwait=140 unnecessary=[]
+07:16:02 exact E9279: proven from move 155 of 177
+07:16:02 lns M s931 start 9279 focus 1 154 0.85
+07:27:38 lns M s931 end:  done it 60000 acc 7627 best 9279 restarts 4
+07:27:38 lns M s932 start 9279 focus 1 154 0.85
+07:33:41 SAVER wrote NEW_RECORD_9282.txt from lns/M_s932_best.txt :: moves=177 ok=True T=9282 ok maxvisits=3 maxwait=140 unnecessary=[]
+07:39:57 lns M s932 end: 9282 done it 60000 acc 7368 best 9282 restarts 5
+moves=177 ok=True T=9282 ok maxvisits=3 maxwait=140 unnecessary=[]
+07:39:57 polish PM_s932 start on lns/M_s932_best.txt (9282) wmax 12 time 600
+07:45:38 polish PM_s932 end: 9282 done: best 9282 minutes after 340s -> pol/PM_s932_best.txt
+07:45:38 lns M s933 start 9282 focus 1 154 0.85
+07:56:52 lns M s933 end:  done it 60000 acc 6574 best 9282 restarts 4
+07:56:52 q5 done
+07:57:00 lns M s934 start 9282 focus 1 154 0.85
+08:08:13 lns M s934 end:  done it 60000 acc 7285 best 9282 restarts 4
+08:08:13 lns M s935 start 9282 focus 40 154 0.85
+08:19:22 lns M s935 end:  done it 60000 acc 6735 best 9282 restarts 6
+08:19:22 q6 done
+08:23:11 exact E9282: proven from move 157 of 177

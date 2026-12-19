@@ -43,8 +43,8 @@ class Replay:
         return self.rec[idx]
 
 
-def row_hash(arr, chunk=1 << 20):
-    """64-bit hash of (alt, vis, pos, T) per sample."""
+def row_hash(arr, chunk=1 << 20, with_T=True):
+    """64-bit hash of (alt, vis, pos, T) per sample; with_T=False identifies the position alone."""
     rng = np.random.default_rng(12345)
     R1 = rng.integers(1, 2 ** 63, 64, dtype=np.uint64) | np.uint64(1)
     R2 = rng.integers(1, 2 ** 63, 64, dtype=np.uint64) | np.uint64(1)
@@ -56,7 +56,8 @@ def row_hash(arr, chunk=1 << 20):
             h = (a['alt'].astype(np.int64).view(np.uint64) * R1).sum(1, dtype=np.uint64)
             h ^= (a['vis'].astype(np.uint64) * R2).sum(1, dtype=np.uint64)
             h ^= a['pos'].astype(np.uint64) * R3
-            h ^= a['T'].astype(np.int64).view(np.uint64) * R4
+            if with_T:
+                h ^= a['T'].astype(np.int64).view(np.uint64) * R4
             out[s:s + chunk] = h
     return out
 

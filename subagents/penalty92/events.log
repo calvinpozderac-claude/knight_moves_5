@@ -1,0 +1,191 @@
+23:21:17 [w1] dl A_M_f3f7 base in/record_9275.txt pen 500 rules ['f3,f7:40:90']
+23:21:19 [w2] dl A_M_g6h3 base in/record_9275.txt pen 500 rules ['g6,h3:40:90']
+23:23:17 [w1] dl A_M_f3f7: no feasible
+23:23:17 [w1] dl A_S_d6d7 base in/record_9275.txt pen 150 rules ['d6,d7:80:999']
+23:23:19 [w2] dl A_M_g6h3: no feasible
+23:23:19 [w2] dl A_S_c3d3 base in/record_9275.txt pen 150 rules ['c3,d3:80:999']
+23:25:17 [w1] dl A_S_d6d7: raw 8766 dist 2/2 new sig f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 c3/d3 d3/d4 d4/d5 e7/e8 f8/g8; lns 420s
+23:25:19 [w2] dl A_S_c3d3: raw 8817 dist 2/4 new sig f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d4/d5 d6/d7 e7/e8 e6/f6 f8/g8; lns 420s
+23:32:17 [w1] dl A_S_d6d7: lns -> 8869 dist 7/2 (new)
+23:32:17 [w1] dl A_L_c6c7 base in/record_9275.txt pen 150 rules ['c6,c7:80:131']
+23:32:19 [w2] dl A_S_c3d3: lns -> 9267 dist 3/0 (new)
+23:32:19 [w2] dl A_E_c4c5 base in/record_9275.txt pen 150 rules ['c4,c5:149:999']
+23:34:17 [w1] dl A_L_c6c7: raw 9197 dist 4/0 new sig f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 a8/b8 a7/b7 c8/d8 c6/c7 c4/c5 c3/d3 d4/d5 d6/d7 e7/e8 f8/g8; lns 420s
+23:34:19 [w2] dl A_E_c4c5: raw 9209 known record_9275
+23:34:19 [w2] lns A_S_c3d3_L2 start keep/A_S_c3d3_9267.txt (9267) seed 7302 t 600
+23:41:17 [w1] dl A_L_c6c7: lns -> 9263 dist 4/0 (P92_A_L_c6c7)
+23:41:17 [w1] lns A_S_c3d3_L1b start y/A_S_c3d3_best.txt.feas_best.txt (8817) seed 7311 t 480
+23:44:19 [w2] lns A_S_c3d3_L2 -> 9275 dist 0/0
+23:44:19 [w2] lns A_L_c6c7_L2 start keep/A_L_c6c7_9263.txt (9263) seed 7402 t 600
+23:49:17 [w1] lns A_S_c3d3_L1b -> 9275 dist 0/0
+23:49:17 [w1] dl A_S_d4d5 base in/record_9275.txt pen 150 rules ['d4,d5:80:999']
+23:51:17 [w1] dl A_S_d4d5: raw 8857 dist 4/4 new sig f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d6/d7 c3/c4 c3/d3 e4/e5 e7/e8 f8/g8; lns 420s
+23:54:19 [w2] ERROR lns|A_L_c6c7_L2|keep/A_L_c6c7_9263.txt|7402|600|: FileNotFoundError(2, 'No such file or directory')
+23:54:19 [w2] dl A_U_b6c6d4d5 base in/record_9275.txt pen 150 rules ['b6,c6,d4,d5:80:999']
+23:56:19 [w2] dl A_U_b6c6d4d5: no feasible
+23:56:19 [w2] dl A_U_c6c7c8 base in/record_9275.txt pen 150 rules ['c6,c7,c8:80:999']
+23:58:17 [w1] dl A_S_d4d5: lns -> 9209 dist 0/0 (record_9275)
+23:58:17 [w1] dl A_O_c6c7 base in/record_9275.txt pen 150 rules ['c6,c7,f3,f2:80:999']
+23:58:19 [w2] dl A_U_c6c7c8: raw 8525 dist 7/3 new sig f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 a8/b8 a7/b7 c4/c5 c3/c4 c4/c5 c3/d3 d3/d4 d4/d5 c5/d8 d6/d7 d8/e8 e7/e8 f8/g8; lns 420s
+00:00:17 [w1] dl A_O_c6c7: raw 8838 dist 1/2 new sig f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c8/d8 a8/b8 a7/b7 c4/c5 c3/d3 d4/d5 d6/d7 e7/e8 f8/g8; lns 420s
+00:05:19 [w2] dl A_U_c6c7c8: lns -> 8979 dist 12/3 (new)
+00:05:19 [w2] dl A_U_c3c4d3 base in/record_9275.txt pen 150 rules ['c3,c4,d3:80:999']
+00:07:17 [w1] dl A_O_c6c7: lns -> 9275 dist 0/0 (record_9275)
+00:07:17 [w1] dl A_X_c4c5 base in/record_9275.txt pen 300 rules ['c4,c5:0:999']
+00:07:19 [w2] dl A_U_c3c4d3: raw 8331 dist 4/3 new sig f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 a7/a8 c5/d5 d4/d5 d6/d7 c5/d6 d7/e7 e7/e8 f8/g8; lns 420s
+00:09:17 [w1] dl A_X_c4c5: raw 8885 dist 2/2 new sig f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 d4/d5 c3/d3 d6/d7 e7/e8 f8/g8; lns 420s
+00:14:19 [w2] dl A_U_c3c4d3: lns -> 9273 dist 0/0 (record_9275)
+00:14:19 [w2] dl A_U_b6b7c8 base in/record_9275.txt pen 150 rules ['b6,b7,c8:80:999']
+00:16:17 [w1] dl A_X_c4c5: lns -> 9231 dist 1/0 (new)
+00:16:17 [w1] worker exit
+00:16:19 [w2] dl A_U_b6b7c8: raw 8358 dist 13/4 new sig f3/f7 g6/h3 a2/a3 a3/a4 a4/b4 b2/b3 a2/b2 b2/b3 b4/b5 a5/b5 c6/c7 a7/a8 a8/b8 a7/d8 b8/c5 c5/d5 c3/c4 d3/d4 d6/d7 e7/e8 f8/g8; lns 420s
+00:19:14 [w1] dl A_O_d6d7 base in/record_9275.txt pen 150 rules ['d6,d7,e3,e2:80:999']
+00:21:14 [w1] dl A_O_d6d7: raw 8785 dist 1/2 new sig f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 c3/d3 d4/d5 e7/e8 f8/g8; lns 420s
+00:28:14 [w1] dl A_O_d6d7: lns -> 8959 dist 4/1 (new)
+00:28:14 [w1] dl A_U_a5a8b5c4 base in/record_9275.txt pen 150 rules ['a5,a6,a7,a8,b5,c4:80:999']
+00:29:31 [w2] lns A_U_b6b7c8_L2 start keep/A_U_b6b7c8_9178.txt (9178) seed 8802 t 600
+00:31 container restart: workers/saver restarted; lost A_U_a5a8b5c4 and A_U_b6b7c8_L2 (requeued)
+00:30:54 [w1] lns A_U_b6b7c8_L2 start keep/A_U_b6b7c8_9178.txt (9178) seed 8802 t 600
+00:30:55 [w2] dl A_U_a5a8b5c4 base in/record_9275.txt pen 150 rules ['a5,a6,a7,a8,b5,c4:80:999']
+00:36:55 [w2] dl A_U_a5a8b5c4: no feasible
+00:36:55 [w2] dl C_U_c6c7c8 base in/H3_best.txt pen 150 rules ['c6,c7,c8:80:999']
+00:38:55 [w2] dl C_U_c6c7c8: no feasible
+00:38:55 [w2] lns A_U_b6b7c8_L1b start y/A_U_b6b7c8_best.txt.feas_best.txt (8358) seed 8811 t 480
+00:40:54 [w1] lns A_U_b6b7c8_L2 -> 9184 dist 7/0
+00:40:54 [w1] dl B_U_b6c6d4d5 base in/record_9271.txt pen 150 rules ['b6,c6,d4,d5:80:999']
+00:46:54 [w1] dl B_U_b6c6d4d5: no feasible
+00:46:54 [w1] lns A_M_g6h3_P1 start keep/A_M_g6h3_pbest_9144.txt (9144) seed 9101 t 420
+00:46:55 [w2] lns A_U_b6b7c8_L1b -> 9242 dist 6/0
+00:46:55 [w2] lns A_U_a5a8b5c4_P1 start keep/A_U_a5a8b5c4_pbest_8413.txt (8413) seed 9102 t 420
+00:53:54 [w1] lns A_M_g6h3_P1 -> 9209 dist 0/0
+00:53:54 [w1] lns C_U_c6c7c8_P1 start keep/C_U_c6c7c8_pbest_8761.txt (8761) seed 9103 t 420
+00:53:55 [w2] lns A_U_a5a8b5c4_P1 -> 9233 dist 7/0
+00:53:55 [w2] dl A_U_a2a3b2b3 base in/record_9275.txt pen 150 rules ['a2,b2,a3,b3:80:999']
+00:59:55 [w2] dl A_U_a2a3b2b3: raw 8385 dist 3/4 new sig f3/f7 g6/h3 c3/d3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8; lns 420s
+01:00:54 [w1] lns C_U_c6c7c8_P1 -> 9244 dist 12/0
+01:00:54 [w1] dl A_G_nog6 base keep/A_M_g6h3_pbest_9144.txt pen 500 rules ['g6:40:95']
+01:06:55 [w2] dl A_U_a2a3b2b3: lns -> 9211 dist 10/0 (new)
+01:06:55 [w2] dl A_U_b6b7c8_C base y/A_U_b6b7c8_best.txt.feas_best.txt pen 150 rules ['b6,b7,c8:80:999']
+01:10:54 [w1] dl A_G_nog6: raw 9144 dist 1/1 new sig f3/f7 a2/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 c3/d3 d4/d5 d6/d7 e7/e8 f8/g8; lns 420s
+01:16:55 [w2] dl A_U_b6b7c8_C: raw 8485 dist 8/3 new sig f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 b5/c5 a5/a6 c6/c7 a7/a8 a8/b8 a7/d8 d6/d7 c5/d5 c3/c4 d3/d4 e7/e8 f8/g8; lns 420s
+01:17:54 [w1] dl A_G_nog6: lns -> 9207 dist 0/0 (record_9275)
+01:17:54 [w1] worker exit
+01:23:55 [w2] dl A_U_b6b7c8_C: lns -> 9169 dist 9/1 (new)
+01:23:55 [w2] worker exit
+07:05 resumed after usage limit + restart; target 9,279 (base D_); flip trials F_ added; saver threshold 9279; REF 9279
+07:03:49 [w1] dl D_F_c8d8 base in/record_9279.txt pen 150 rules ['c8,d8:92:999']
+07:03:51 [w2] dl D_F_a8b8b7 base in/record_9279.txt pen 150 rules ['a8,b8,b7:92:999']
+07:05:50 [w1] dl D_F_c8d8: raw 8830 dist 3/2 new sig f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 a7/a8 b7/b8 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8; lns 420s
+07:05:51 [w2] dl D_F_a8b8b7: raw 8453 dist 3/3 new sig f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 a7/d8 c8/d8 a7/c5 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8; lns 420s
+07:12:50 [w1] dl D_F_c8d8: lns -> 9123 dist 6/0 (new)
+07:12:50 [w1] dl D_F_d8 base in/record_9279.txt pen 150 rules ['d8:92:999']
+07:12:51 [w2] dl D_F_a8b8b7: lns -> 9128 dist 6/0 (new)
+07:12:51 [w2] dl D_F_c6c7 base in/record_9279.txt pen 150 rules ['c6,c7:92:999']
+07:14:50 [w1] dl D_F_d8: raw 8901 dist 5/1 new sig f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c7/c8 a7/a8 b7/b8 c5/c6 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8 c8; lns 420s
+07:14:51 [w2] dl D_F_c6c7: raw 8840 dist 1/2 new sig f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c8/d8 a8/b8 a7/b7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8; lns 420s
+07:21:50 [w1] dl D_F_d8: lns -> 9096 dist 8/0 (new)
+07:21:50 [w1] dl A_F_d8 base in/record_9275.txt pen 150 rules ['d8:80:999']
+07:21:51 [w2] dl D_F_c6c7: lns -> 9277 dist 0/0 (record_9279)
+07:21:51 [w2] dl D_F_c7 base in/record_9279.txt pen 150 rules ['c7:92:999']
+07:23:50 [w1] dl A_F_d8: raw 8999 dist 11/2 new sig f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c7/c8 a7/b7 a8/b8 c5/c6 c4/c5 c3/c4 c3/d3 d3/d4 d4/d5 d6/d7 e7/e8 f8/g8; lns 420s
+07:23:51 [w2] dl D_F_c7: raw 8868 dist 4/1 new sig f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c8 c8/d8 a8/b8 a7/b7 c5/c6 c4/c5 c5/c6 c4/d4 d4/d5 d6/d7 e7/e8 f8/g8; lns 420s
+07:30:50 [w1] dl A_F_d8: lns -> 9176 dist 12/1 (new)
+07:30:50 [w1] dl D_F_d6d7 base in/record_9279.txt pen 150 rules ['d6,d7:92:999']
+07:30:51 [w2] dl D_F_c7: lns -> 9213 dist 0/0 (record_9279)
+07:30:51 [w2] dl D_U_b6c6d4d5 base in/record_9279.txt pen 150 rules ['b6,c6,d4,d5:92:999']
+07:32:50 [w1] dl D_F_d6d7: raw 8764 dist 1/2 new sig f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d4/d5 e7/e8 f8/g8; lns 420s
+07:35:51 [w2] dl D_U_b6c6d4d5: raw 8181 dist 11/4 new sig f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 b2/b3 a2/a3 a2/b2 a3/a4 a4/b4 a5/b5 a6/c7 c7/c8 c8/d8 b7/b8 a7/a8 a6/c5 c4/c5 d6/d7 c7/e7 e7/e8 f8/g8; lns 420s
+07:39:50 [w1] dl D_F_d6d7: lns -> 9277 dist 0/0 (record_9279)
+07:39:50 [w1] lns A_F_d8_L2 start keep/A_F_d8_9176.txt (9176) seed 9402 t 600
+07:42:51 [w2] dl D_U_b6c6d4d5: lns -> 9201 dist 5/0 (new)
+07:42:51 [w2] dl D_F_c4c5 base in/record_9279.txt pen 150 rules ['c4,c5:92:999']
+07:44:51 [w2] dl D_F_c4c5: raw 8893 dist 1/2 new sig f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 d4/d5 d6/d7 e7/e8 f8/g8; lns 420s
+07:50 record now 9,282 (polish92 + graft92, same sig: 9,275 merge + 9,279 dance); bases E_=P_9282, G_=G_9282 (each other's donor); REF 9282; saver threshold 9282 (restarted)
+07:49:50 [w1] lns A_F_d8_L2 -> 9244 dist 12/1
+07:49:50 [w1] worker exit
+07:51:51 [w2] dl D_F_c4c5: lns -> 9213 dist 0/0 (record_9279)
+07:51:51 [w2] worker exit
+07:51:58 [w1] lns D_U_b6c6d4d5_L2 start keep/D_U_b6c6d4d5_9201.txt (9201) seed 9502 t 600
+07:51:59 [w2] dl E_U_b6c6d4d5 base in/P_9282.txt pen 150 rules ['b6,c6,d4,d5:91:999']
+07:56:59 [w2] dl E_U_b6c6d4d5P: no feasible; using the partially penalised best 8790
+07:56:59 [w2] dl E_U_b6c6d4d5P: raw 8790 dist 5/4 new sig f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 a7/a8 b7/b8 c8/d8 c7/c8 c6/c7 c4/c5 e4/e5 d6/d7 e7/e8 f8/g8; lns 420s
+08:01:58 [w1] lns D_U_b6c6d4d5_L2 -> 9207 dist 6/1
+08:01:58 [w1] dl E_F_c4c5 base in/P_9282.txt pen 150 rules ['c4,c5:91:999']
+08:03:58 [w1] dl E_F_c4c5: raw 8896 dist 1/2 new sig f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 d4/d5 d6/d7 e7/e8 f8/g8; lns 420s
+08:03:59 [w2] dl E_U_b6c6d4d5P: lns -> 9204 dist 4/0 (new)
+08:03:59 [w2] dl G_U_b6c6d4d5 base in/G_9282.txt pen 150 rules ['b6,c6,d4,d5:93:999']
+08:08:59 [w2] dl G_U_b6c6d4d5: raw 8458 dist 9/2 new sig f3/f7 g6/h3 c3/d3 d4/d5 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a5/a6 b5/c7 c7/c8 c8/d8 b8/c7 a8/b8 a6/a8 a7/b7 b5/c5 c4/c5 d6/d7 e7/e8 f8/g8; lns 420s
+08:10:58 [w1] dl E_F_c4c5: lns -> 9282 dist 0/0 (P_9282)
+08:10:58 [w1] dl E_F_a7b7 base in/P_9282.txt pen 150 rules ['a7,b7:91:999']
+08:12:58 [w1] dl E_F_a7b7: raw 8849 dist 1/2 new sig f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8; lns 420s
+08:15:59 [w2] dl G_U_b6c6d4d5: lns -> 9148 dist 10/0 (new)
+08:15:59 [w2] dl E_U_c6c7c8 base in/P_9282.txt pen 150 rules ['c6,c7,c8:91:999']
+08:17:24 [w3] lns R9166_L1 start in/R9166.txt (9166) seed 9601 t 840
+08:19:58 [w1] dl E_F_a7b7: lns -> 9282 dist 0/0 (P_9282)
+08:19:58 [w1] lns R9222_L1 start in/R9222.txt (9222) seed 9602 t 720
+08:20:59 [w2] dl E_U_c6c7c8: raw 8604 dist 7/3 new sig f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 a7/a8 b7/b8 c4/c5 c4/d4 d4/d5 c5/d8 d6/d7 d8/e8 e7/e8 f8/g8; lns 420s
+08:24:35 [w4] dl E_K_c8d8 base in/P_9282.txt pen 150 rules ['c8,d8:91:999']
+08:26:35 [w4] dl E_K_c8d8: raw 8897 dist 3/2 new sig f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 a7/a8 b7/b8 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8; lns 420s
+08:28:00 [w2] dl E_U_c6c7c8: lns -> 9175 dist 7/0 (new)
+08:28:00 [w2] worker exit
+08:31:24 [w3] lns R9166_L1 -> 9180 dist 13/2
+08:31:24 [w3] worker exit
+08:31:59 [w1] lns R9222_L1 -> 9244 dist 10/0
+08:31:59 [w1] worker exit
+08:32:06 [w5] dl E_K_c6c7 base in/P_9282.txt pen 150 rules ['c6,c7:91:999']
+08:32:07 [w6] dl E_K_d6d7 base in/P_9282.txt pen 150 rules ['d6,d7:91:999']
+08:32:09 [w7] dl R9091_K_c6c7c8 base in/R9091.txt pen 150 rules ['c6,c7,c8:93:999']
+08:34:06 [w5] dl E_K_c6c7: raw 8845 dist 1/2 new sig f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c8/d8 a8/b8 a7/b7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8; lns 420s
+08:34:08 [w6] dl E_K_d6d7: raw 8742 dist 6/2 new sig f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a2/b2 a3/a4 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c5/d5 c4/d4 c4/c5 d4/e7 e7/e8 f8/g8; lns 420s
+08:36:35 [w4] dl E_K_c8d8: keep stage -> 9261 dist 8/0 (feasible 8893)
+08:37 keep pen 40 lets every sitter come back (E_K_c8d8: keep 9,261 dist 8/0); remaining jobs use keep pen 120
+08:37:09 [w7] dl R9091_K_c6c7c8: raw 8269 dist 13/4 new sig f3/f7 g6/h3 d3/d4 c4/d4 c3/c4 c3/d3 b2/b3 a2/a3 a4/b4 b5/b6 a5/a6 d6/d7 c5/d5 e7/e8 b7/b8 a7/a8 a7/b7 a7/a8 b8/f8 f8/g8; lns 420s
+08:43:35 [w4] dl E_K_c8d8: lns -> 9268 dist 8/1 (record_9268)
+08:43:35 [w4] dl E_K_c3d3 base in/P_9282.txt pen 150 rules ['c3,d3:91:999']
+08:44:07 [w5] dl E_K_c6c7: keep stage -> 9258 dist 5/0 (feasible 8845)
+08:44:08 [w6] dl E_K_d6d7: keep stage -> 9282 dist 0/0 (feasible None)
+08:45:35 [w4] dl E_K_c3d3: raw 9216 known P_9282
+08:45:35 [w4] dl E_K_d8 base in/P_9282.txt pen 150 rules ['d8:91:999']
+08:47:09 [w7] dl R9091_K_c6c7c8: keep stage -> 8977 dist 12/0 (feasible 8269)
+08:47:35 [w4] dl E_K_d8: no feasible
+08:47:35 [w4] dl R9222_K_c4c5d4 base in/R9222.txt pen 150 rules ['c4,c5,d4:93:999']
+08:51:07 [w5] dl E_K_c6c7: lns -> 9270 dist 4/0 (P92_E_U_b6c6d4d5P_L1)
+08:51:07 [w5] dl E_K_a8b8b7 base in/P_9282.txt pen 150 rules ['a8,b8,b7:91:999']
+08:51:08 [w6] dl E_K_d6d7: lns -> 9282 dist 0/0 (P_9282)
+08:51:08 [w6] dl E_K_d4d5 base in/P_9282.txt pen 150 rules ['d4,d5:91:999']
+08:52:35 [w4] dl R9222_K_c4c5d4: raw 8578 dist 8/3 new sig f3/f7 g6/h3 a2/a3 b2/b3 a3/a4 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 c6/c7 c3/d3 d6/d7 b7/d5 a7/b7 a8/b8 d6/d7 e7/e8 f8/g8; lns 420s
+08:53:07 [w5] dl E_K_a8b8b7: raw 8443 dist 2/4 new sig f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8; lns 420s
+08:53:08 [w6] dl E_K_d4d5: raw 8990 dist 1/2 new sig f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d6/d7 e7/e8 f8/g8; lns 420s
+08:54:09 [w7] dl R9091_K_c6c7c8: lns -> 9009 dist 8/0 (new)
+08:54:09 [w7] dl R9089_K_d6d7 base in/R9089.txt pen 150 rules ['d6,d7:83:999']
+08:56:09 [w7] dl R9089_K_d6d7: raw 8661 dist 11/2 new sig f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 a6/b6 a8/b8 a7/b7 e7/e8 c4/c5 c3/c4 c3/d3 d3/d4 d4/d5 c5/c6 c7/c8 c8/d8 f8/g8; lns 420s
+09:02:35 [w4] dl R9222_K_c4c5d4: keep stage -> 8754 dist 10/2 (feasible 8578)
+09:03:07 [w5] dl E_K_a8b8b7: keep stage -> 8894 dist 2/2 (feasible 8443)
+09:03:08 [w6] dl E_K_d4d5: keep stage -> 9122 dist 1/2 (feasible 8992)
+09:06:09 [w7] dl R9089_K_d6d7: keep stage -> 8790 dist 11/2 (feasible 8790)
+09:09:35 [w4] dl R9222_K_c4c5d4: lns -> 9136 dist 12/0 (new)
+09:09:35 [w4] worker exit
+09:10:07 [w5] dl E_K_a8b8b7: lns -> 9280 dist 0/0 (P_9282)
+09:10:07 [w5] worker exit
+09:10:08 [w6] dl E_K_d4d5: lns -> 9282 dist 0/0 (P_9282)
+09:10:08 [w6] worker exit
+09:13:09 [w7] dl R9089_K_d6d7: lns -> 9182 dist 9/0 (new)
+09:13:09 [w7] worker exit
+11:58:43 [chain KD45] stage 1 pen 120 1200s from y/E_K_d4d5_K_best.txt (9122)
+11:58:43 [chain KR22] stage 1 pen 120 1200s from y/R9222_K_c4c5d4_K_best.txt (8754)
+12:18:43 [chain KD45] stage 1 -> best 9164 (banned sits 0) feasible 9164; 31 f3/f7 g6/h3 d3/d4 d4/d5 c3/d3 b3/c3 b2/b3 a2/b2 a2/a3 a3/a4 a4/b4 b4/c4 c4/c5 b5/c5 a5/b5 a5/a6 a6/b6 c6/c7 c8/d8 b7/b8 a7/a8 d6/d7 e7/e8 f8/g8
+12:18:43 [chain KD45] stage 2 pen 80 600s from y/KD45_c1_best.txt (9164)
+12:18:43 [chain KR22] stage 1 -> best 8763 (banned sits 1) feasible 8519; 43 f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c3/d3 d4/d5 d6/d7 b7/d5 a7/b7 a8/b8 c8/d8 e7/e8 f8/g8
+12:18:43 [chain KR22] stage 2 pen 80 600s from y/KR22_c1_best.txt (8763)
+12:28:43 [chain KD45] stage 2 -> best 9170 (banned sits 0) feasible 9170; 32 f3/f7 g6/h3 d3/d4 c5/d5 c4/c5 c3/c4 b3/c3 b2/b3 a2/b2 a2/a3 a3/a4 a4/b4 b4/b5 a5/b5 a5/a6 a6/b6 c6/c7 c8/d8 b7/b8 a7/a8 d6/d7 e7/e8 f8/g8
+12:28:43 [chain KD45] stage 3 pen 50 600s from y/KD45_c2_best.txt (9170)
+12:28:44 [chain KR22] stage 2 -> best 8763 (banned sits ) feasible ; 43 f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c3/d3 d4/d5 d6/d7 b7/d5 a7/b7 a8/b8 c8/d8 e7/e8 f8/g8
+12:28:44 [chain KR22] stage 3 pen 50 600s from y/KR22_c2_best.txt (8763)
+12:38:43 [chain KD45] stage 3 -> best 9170 (banned sits ) feasible 9170; 32 f3/f7 g6/h3 d3/d4 c5/d5 c4/c5 c3/c4 b3/c3 b2/b3 a2/b2 a2/a3 a3/a4 a4/b4 b4/b5 a5/b5 a5/a6 a6/b6 c6/c7 c8/d8 b7/b8 a7/a8 d6/d7 e7/e8 f8/g8
+12:38:44 [chain KD45] stage 4 pen 25 600s from y/KD45_c3_best.txt (9170)
+12:38:44 [chain KR22] stage 3 -> best 9148 (banned sits 8) feasible ; 48 f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c4/c5 c3/c4 c3/d3 d3/d4 d6/d7 d4/d5 a7/b7 a8/b8 c8/d8 e7/e8 f8/g8
+12:38:44 [chain KR22] stage 4 pen 25 600s from y/KR22_c3_best.txt (9148)
+12:48:44 [chain KD45] stage 4 -> best 9178 (banned sits 0) feasible 9178; 29 f3/f7 g6/h3 d3/d4 c5/d5 c4/c5 c3/c4 b3/c3 b2/b3 a2/b2 a2/a3 a3/a4 a4/b4 b4/b5 a5/b5 a5/a6 a6/b6 b6/c6 c6/c7 c7/c8 c8/d8 a8/b8 a7/b7 d6/d7 e7/e8 f8/g8
+12:48:44 [chain KD45] done
+12:48:44 [chain KR22] stage 4 -> best 9148 (banned sits ) feasible ; 48 f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c4/c5 c3/c4 c3/d3 d3/d4 d6/d7 d4/d5 a7/b7 a8/b8 c8/d8 e7/e8 f8/g8
+12:48:44 [chain KR22] done

@@ -133,6 +133,27 @@ class ValueNet(nn.Module):
         return o[:, 0], o[:, 1]  # fin logit, future minutes / 1000
 
 
+class TinyNet(nn.Module):
+    """Small regularised value network for nnastar/loop.py: the head is shrunk too (it held most of ValueNet's weights)."""
+
+    def __init__(self, channels=32, blocks=4, gpool_every=2, head_channels=4, head_hidden=64, dropout=0.1):
+        super().__init__()
+        self.cfg = dict(channels=channels, blocks=blocks, gpool_every=gpool_every, head_channels=head_channels,
+                        head_hidden=head_hidden, dropout=dropout)
+        c = channels
+        self.stem = nn.Sequential(nn.Conv2d(N_IN, c, 3, padding=1, bias=False), nn.BatchNorm2d(c), nn.ReLU())
+        self.blocks = nn.Sequential(*[Block(c, gpool=(i % gpool_every == gpool_every - 1)) for i in range(blocks)])
+        self.hconv = nn.Sequential(nn.Conv2d(c, head_channels, 1, bias=False), nn.BatchNorm2d(head_channels), nn.ReLU())
+        self.head = nn.Sequential(nn.Linear(head_channels * 64 + 2 * c, head_hidden), nn.ReLU(), nn.Dropout(dropout), nn.Linear(head_hidden, 2))
+
+    def forward(self, x):
+        h = self.blocks(self.stem(x))
+        z = torch.cat([self.hconv(h).flatten(1), h.mean((2, 3)), h.amax((2, 3))], 1)
+        with torch.autocast('cuda', enabled=False):
+            o = self.head(z.float())
+        return o[:, 0], o[:, 1]
+
+
 def search_value(fin_logit, fut, T, gamma=1.0):
     """Expected best final score: p_fin^gamma * (T + future)."""
     p = torch.sigmoid(fin_logit.float())
@@ -181,3 +202,57 @@ def make_model(channels=128, blocks=12, device='cuda'):
 
 def n_params(m):
     return sum(p.numel() for p in m.parameters())
+
+
+class AZNet(nn.Module):
+    """Policy + value network for nnastar/az.py: TinyNet's trunk; the policy reads the trunk at the knight's square
+    plus global pools (24 action logits), the value is the best final score reachable / 1000 (0: no finish)."""
+
+    def __init__(self, channels=64, blocks=6, gpool_every=2, head_channels=4, head_hidden=128, na=24):
+        super().__init__()
+        self.cfg = dict(channels=channels, blocks=blocks, gpool_every=gpool_every, head_channels=head_channels, head_hidden=head_hidden, na=na)
+        c = channels
+        self.stem = nn.Sequential(nn.Conv2d(N_IN, c, 3, padding=1, bias=False), nn.BatchNorm2d(c), nn.ReLU())
+        self.blocks = nn.Sequential(*[Block(c, gpool=(i % gpool_every == gpool_every - 1)) for i in range(blocks)])
+        self.hconv = nn.Sequential(nn.Conv2d(c, head_channels, 1, bias=False), nn.BatchNorm2d(head_channels), nn.ReLU())
+        self.vhead = nn.Sequential(nn.Linear(head_channels * 64 + 2 * c, head_hidden), nn.ReLU(), nn.Linear(head_hidden, 1))
+        self.phead = nn.Sequential(nn.Linear(3 * c, head_hidden), nn.ReLU(), nn.Linear(head_hidden, na))  # na: 24 (strict), 56 (mz3: + free sinks)
+
+    def forward(self, x, pos):
+        h = self.blocks(self.stem(x))
+        B, c = h.shape[:2]
+        hf = h.flatten(2)  # (B, c, 64), index = file + 8 * rank (featurize lays planes out [rank][file])
+        at = hf[torch.arange(B, device=h.device), :, pos]
+        g = torch.cat([h.mean((2, 3)), h.amax((2, 3))], 1)
+        hv = self.hconv(h).flatten(1)
+        with torch.autocast('cuda', enabled=False):
+            v = self.vhead(torch.cat([hv, g], 1).float())[:, 0]
+            p = self.phead(torch.cat([at, g], 1).float())
+        return p, v
+
+
+class AZNet2(AZNet):
+    """AZNet with a two-part value head (nnastar/azloop.py): fin = logit of "a finish is reachable from here",
+    fut = minutes still to come / 1000 if one is. The search value is sigmoid(fin)^gamma * (T + 1000 * max(fut, 0)):
+    the best final score reachable, 0 if no finish can be reached."""
+
+    def __init__(self, channels=64, blocks=6, gpool_every=2, head_channels=4, head_hidden=128, na=24):
+        super().__init__(channels, blocks, gpool_every, head_channels, head_hidden, na)
+        self.vhead = nn.Sequential(nn.Linear(head_channels * 64 + 2 * channels, head_hidden), nn.ReLU(), nn.Linear(head_hidden, 2))
+
+    def forward(self, x, pos):
+        h = self.blocks(self.stem(x))
+        B = h.shape[0]
+        hf = h.flatten(2)
+        at = hf[torch.arange(B, device=h.device), :, pos]
+        g = torch.cat([h.mean((2, 3)), h.amax((2, 3))], 1)
+        hv = self.hconv(h).flatten(1)
+        with torch.autocast('cuda', enabled=False):
+            v = self.vhead(torch.cat([hv, g], 1).float())
+            p = self.phead(torch.cat([at, g], 1).float())
+        return p, v[:, 0], v[:, 1]
+
+
+def search_value2(fin, fut, T, gamma=1.0):
+    """Minutes: sigmoid(fin)^gamma * (T + 1000 * max(fut, 0))."""
+    return torch.sigmoid(fin.float()).pow(gamma) * (T.float() + FUT_SCALE * fut.float().clamp(min=0))

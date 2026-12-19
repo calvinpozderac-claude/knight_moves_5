@@ -1,0 +1,63 @@
+A_M_f3f7	in/record_9275.txt	f3,f7:40:90	NA					no feasible
+A_M_g6h3	in/record_9275.txt	g6,h3:40:90	NA					no feasible
+A_S_d6d7	in/record_9275.txt	d6,d7:80:999	8766	2	2	8869	7/2	final new: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 d7/d8 a7/b7 a8/b8 d3/d4 c3/d3 c3/c4 c4/c5 c5/d5 e7/e8 f8/g8
+A_S_c3d3	in/record_9275.txt	c3,d3:80:999	8817	2	4	9267	3/0	final new: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c5/d5 c3/c4 d3/d4 d6/d7 e7/e8 f8/g8
+A_E_c4c5	in/record_9275.txt	c4,c5:149:999	9209	0	0	skip		known record_9275
+A_L_c6c7	in/record_9275.txt	c6,c7:80:131	9197	4	0	9263	4/0	final P92_A_L_c6c7: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 a8/b8 a7/b7 c8/d8 c6/c7 c4/c5 c3/d3 d4/d5 d6/d7 e7/e8 f8/g8
+A_S_c3d3_L2	lns:keep/A_S_c3d3_9267.txt		9267			9275	0/0	f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 c3/d3 d4/d5 d6/d7 e7/e8 f8/g8
+A_S_c3d3_L1b	lns:y/A_S_c3d3_best.txt.feas_best.txt		8817			9275	0/0	f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 c3/d3 d4/d5 d6/d7 e7/e8 f8/g8
+A_U_b6c6d4d5	in/record_9275.txt	b6,c6,d4,d5:80:999	NA					no feasible
+A_S_d4d5	in/record_9275.txt	d4,d5:80:999	8857	4	4	9209	0/0	final record_9275: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 c3/d3 d4/d5 d6/d7 e7/e8 f8/g8
+A_U_c6c7c8	in/record_9275.txt	c6,c7,c8:80:999	8525	7	3	8979	12/3	final new: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 b7/b8 a7/a8 c7/c8 c5/c6 d7/e7 d8/e8 c4/d7 c3/c4 d3/e3 d4/e7 e8/f8 g8
+A_O_c6c7	in/record_9275.txt	c6,c7,f3,f2:80:999	8838	1	2	9275	0/0	final record_9275: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 c3/d3 d4/d5 d6/d7 e7/e8 f8/g8
+A_U_c3c4d3	in/record_9275.txt	c3,c4,d3:80:999	8331	4	3	9273	0/0	final record_9275: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 c3/d3 d4/d5 d6/d7 e7/e8 f8/g8
+A_X_c4c5	in/record_9275.txt	c4,c5:0:999	8885	2	2	9231	1/0	final new: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 c4/c5 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 c3/d3 d4/d5 d6/d7 e7/e8 f8/g8
+A_O_d6d7	in/record_9275.txt	d6,d7,e3,e2:80:999	8785	1	2	8959	4/1	final new: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c7/d7 d7/d8 c8/d8 a8/b8 a7/b7 c5/c6 c4/c5 c3/d3 d4/d5 e7/e8 f8/g8
+A_U_b6b7c8	in/record_9275.txt	b6,b7,c8:80:999	8358	13	4	9178(killed at 294s)		
+A_U_a5a8b5c4	in/record_9275.txt	a5,a6,a7,a8,b5,c4:80:999	NA					no feasible
+C_U_c6c7c8	in/H3_best.txt	c6,c7,c8:80:999	NA					no feasible
+A_U_b6b7c8_L2	lns:keep/A_U_b6b7c8_9178.txt		9178			9184	7/0	f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 a7/b7 a8/b8 c8/d8 d6/d7 d3/d4 c3/c4 c5/d5 d7/e7 e7/e8 f8/g8
+B_U_b6c6d4d5	in/record_9271.txt	b6,c6,d4,d5:80:999	NA					no feasible
+A_U_b6b7c8_L1b	lns:y/A_U_b6b7c8_best.txt.feas_best.txt		8358			9242	6/0	f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 c6/c7 c4/c5 c3/c4 c3/d3 d3/d4 d4/d5 a7/b7 a8/b8 d6/d7 e7/e8 f8/g8
+A_M_g6h3_P1	lns:keep/A_M_g6h3_pbest_9144.txt		9144			9209	0/0	f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 c3/d3 d4/d5 d6/d7 e7/e8 f8/g8
+A_U_a5a8b5c4_P1	lns:keep/A_U_a5a8b5c4_pbest_8413.txt		8413			9233	7/0	f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 b5/b6 c6/c7 c8/d8 b7/b8 a7/a8 a6/b6 a5/a6 b5/c5 c4/c5 c3/d3 d4/d5 d6/d7 e7/e8 f8/g8
+C_U_c6c7c8_P1	lns:keep/C_U_c6c7c8_pbest_8761.txt		8761			9244	12/0	f3/f7 g6/h3 d3/d4 c3/c4 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 a8/c6 a7/a8 b7/b8 c8/d8 c6/c7 c5/d5 c6/c7 c8/d6 d6/d7 e7/e8 f8/g8
+A_U_a2a3b2b3	in/record_9275.txt	a2,b2,a3,b3:80:999	8385	3	4	9211	10/0	final new: f3/f7 g6/h3 c3/d3 c4/d4 b3/b4 a2/b2 a3/a4 a5/a6 b5/b6 c5/d5 c6/c7 c8/d8 a8/b8 a7/b7 b5/d6 d6/d7 e7/e8 f8/g8
+A_G_nog6	keep/A_M_g6h3_pbest_9144.txt	g6:40:95	9144	1	1	9207	0/0	final record_9275: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 c3/d3 d4/d5 d6/d7 e7/e8 f8/g8
+A_U_b6b7c8_C	y/A_U_b6b7c8_best.txt.feas_best.txt	b6,b7,c8:80:999	8485	8	3	9169	9/1	final new: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c5/c6 c3/c4 d3/d4 c5/d5 c6/c7 c7/c8 a7/b7 a8/b8 c8/d6 d6/d7 e7/e8 f8/g8
+D_F_c8d8	in/record_9279.txt	c8,d8:92:999	8830	3	2	9123	6/0	final new: f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a7/a8 b7/b8 d6/d7 c4/d4 c5/d5 d7/e7 e7/e8 f8/g8
+D_F_a8b8b7	in/record_9279.txt	a8,b8,b7:92:999	8453	3	3	9128	6/0	final new: f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 a7/b7 a8/b8 c8/d8 d6/d7 c4/d4 c5/d5 d7/e7 e7/e8 f8/g8
+D_F_d8	in/record_9279.txt	d8:92:999	8901	5	1	9096	8/0	final new: f7/h3 d3/g6 d3/d4 c3/c4 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c5/c6 c7/c8 c8/d8 d6/d7 a8/b8 a7/b7 c5/d5 e7/e8 f8/g8
+D_F_c6c7	in/record_9279.txt	c6,c7:92:999	8840	1	2	9277	0/0	final record_9279: f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8
+A_F_d8	in/record_9275.txt	d8:80:999	8999	11	2	9176	12/1	final new: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 c6/c7 c4/c5 c3/c4 c3/d3 d3/d4 d4/d5 a7/b7 a8/b8 d6/d7 e7/e8 f8/g8
+D_F_c7	in/record_9279.txt	c7:92:999	8868	4	1	9213	0/0	final record_9279: f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8
+D_F_d6d7	in/record_9279.txt	d6,d7:92:999	8764	1	2	9277	0/0	final record_9279: f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8
+D_U_b6c6d4d5	in/record_9279.txt	b6,c6,d4,d5:92:999	8181	11	4	9201	5/0	final new: f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 a4/a5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 b5/c5 b4/b5 c4/c5 b4/c4 d4/d5 d6/d7 e7/e8 f8/g8
+A_F_d8_L2	lns:keep/A_F_d8_9176.txt		9176			9244	12/1	f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 c6/c7 c4/c5 c3/c4 c3/d3 d3/d4 d4/d5 a7/b7 a8/b8 d6/d7 e7/e8 f8/g8
+D_F_c4c5	in/record_9279.txt	c4,c5:92:999	8893	1	2	9213	0/0	final record_9279: f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8
+D_U_b6c6d4d5_L2	lns:keep/D_U_b6c6d4d5_9201.txt		9201			9207	6/1	f7/h3 d3/g6 c3/d3 b2/b3 a2/a3 a4/a5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 b5/c5 b4/c4 d4/d5 d6/d7 e7/e8 f8/g8
+E_U_b6c6d4d5P	in/P_9282.txt	b6,c6,d4,d5:91:999	8790	5	4	9204	4/0	final new: f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 a8/b8 a7/b7 c8/d8 c6/c7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8
+E_F_c4c5	in/P_9282.txt	c4,c5:91:999	8896	1	2	9282	0/0	final P_9282: f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8
+G_U_b6c6d4d5	in/G_9282.txt	b6,c6,d4,d5:93:999	8458	9	2	9148	10/0	final new: f3/f7 g6/h3 c3/d3 c4/d4 c5/d5 a5/b5 a4/b4 b2/b3 a2/a3 a4/a5 a6/b6 c6/c7 a7/b7 a8/b8 c8/d8 d6/d7 e7/e8 f8/g8
+E_F_a7b7	in/P_9282.txt	a7,b7:91:999	8849	1	2	9282	0/0	final P_9282: f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8
+E_U_c6c7c8	in/P_9282.txt	c6,c7,c8:91:999	8604	7	3	9175	7/0	final new: f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 a8/b8 a7/b7 c6/c7 c4/c5 c4/d4 d4/d5 c5/c6 c7/c8 c8/d8 d6/d7 e7/e8 f8/g8
+R9166_L1	lns:in/R9166.txt		9166			9180	13/2	f7/h3 f1/g6 c3/d3 c4/d4 b3/b4 a2/b2 a3/a4 a5/a6 b5/b6 c5/d5 c6/c7 c8/d8 a7/a8 b7/b8 d6/d7 e7/e8 f8/g8
+R9222_L1	lns:in/R9222.txt		9222			9244	10/0	f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 c6/c7 c4/c5 c3/c4 c3/d3 d3/d4 d4/d5 a7/b7 a8/b8 d6/d7 e7/e8 f8/g8
+E_K_c8d8_K	in/P_9282.txt	c8,d8:91:999 pen 40	8897	3	2	9261	8/0	keep stage; feasible best 8893: f3/f7 g6/h3 d3/d4 c3/c4 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c5/c6 c5/d5 c6/c7 c7/c8 c8/d8 a7/b7 a8/b8 d6/d7 e7/e8 f8/g8
+E_K_c8d8	in/P_9282.txt	c8,d8:91:999	8897	3	2	9268	8/1	final record_9268: f3/f7 g6/h3 d3/d4 c3/c4 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c5/c6 c5/d5 c6/c7 c7/c8 a7/b7 a8/b8 c8/d6 d6/d7 e7/e8 f8/g8
+E_K_c6c7_K	in/P_9282.txt	c6,c7:91:999 pen 40	8845	1	2	9258	5/0	keep stage; feasible best 8845: f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 a8/c6 a7/a8 b7/b8 c8/d8 c6/c7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8
+E_K_d6d7_K	in/P_9282.txt	d6,d7:91:999 pen 40	8742	6	2	9282	0/0	keep stage; feasible best None: f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8
+E_K_c3d3	in/P_9282.txt	c3,d3:91:999	9216	0	0	skip		known P_9282
+R9091_K_c6c7c8_K	in/R9091.txt	c6,c7,c8:93:999 pen 40	8269	13	4	8977	12/0	keep stage; feasible best 8269: f3/f7 g6/h3 d3/d4 c4/d4 d3/d4 c3/c4 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 b7/b8 a8/b8 a7/b7 a7/a8 b7/c7 d6/d7 c8/d8 d6/d7 c5/d5 c5/c6 e7/e8 f8/g8
+E_K_d8	in/P_9282.txt	d8:91:999	NA					no feasible
+E_K_c6c7	in/P_9282.txt	c6,c7:91:999	8845	1	2	9270	4/0	final P92_E_U_b6c6d4d5P_L1: f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 a8/b8 a7/b7 c8/d8 c6/c7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8
+E_K_d6d7	in/P_9282.txt	d6,d7:91:999	8742	6	2	9282	0/0	final P_9282: f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8
+R9091_K_c6c7c8	in/R9091.txt	c6,c7,c8:93:999	8269	13	4	9009	8/0	final new: f3/f7 g6/h3 d3/d4 c3/c4 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 a8/b8 a7/b7 c7/d7 c8/d8 d6/d7 c5/d5 c5/c6 e7/e8 f8/g8
+R9222_K_c4c5d4_K	in/R9222.txt	c4,c5,d4:93:999 pen 120	8578	8	3	8754	10/2	keep stage; feasible best 8578: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 c6/c7 c3/d3 d4/d5 d6/d7 b7/d5 a7/b7 a8/b8 d6/d7 e7/e8 f8/g8
+E_K_a8b8b7_K	in/P_9282.txt	a8,b8,b7:91:999 pen 120	8443	2	4	8894	2/2	keep stage; feasible best 8443: f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a7/a8 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8
+E_K_d4d5_K	in/P_9282.txt	d4,d5:91:999 pen 120	8990	1	2	9122	1/2	keep stage; feasible best 8992: f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d4/e4 d6/d7 e7/e8 f8/g8
+R9089_K_d6d7_K	in/R9089.txt	d6,d7:83:999 pen 120	8661	11	2	8790	11/2	keep stage; feasible best 8790: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 c6/c7 a7/b7 a8/b8 f8/g8 e7/e8 c4/c5 c3/c4 c3/d3 d3/d4 d4/d5
+R9222_K_c4c5d4	in/R9222.txt	c4,c5,d4:93:999	8578	8	3	9136	12/0	final new: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c7/c8 c8/d8 c6/c7 c5/c6 c4/c5 c3/c4 c3/d3 d3/d4 d4/d5 d6/d7 a8/b8 a7/b7 d6/d7 e7/e8 f8/g8
+E_K_a8b8b7	in/P_9282.txt	a8,b8,b7:91:999	8443	2	4	9280	0/0	final P_9282: f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8
+E_K_d4d5	in/P_9282.txt	d4,d5:91:999	8990	1	2	9282	0/0	final P_9282: f3/f7 g6/h3 c3/d3 b2/b3 a2/a3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 a8/b8 a7/b7 c4/c5 d4/d5 d6/d7 e7/e8 f8/g8
+R9089_K_d6d7	in/R9089.txt	d6,d7:83:999	8661	11	2	9182	9/0	final new: f3/f7 g6/h3 a2/b2 a3/b3 a4/b4 a5/b5 a6/b6 c6/c7 c8/d8 c6/c7 a7/b7 a8/b8 d6/d7 d3/d4 c3/c4 c5/d5 e7/e8 f8/g8
