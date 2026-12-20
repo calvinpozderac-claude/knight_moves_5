@@ -154,7 +154,8 @@ The largest remaining loss is the climb: it visits dance points (a2, d5, f7 twic
 src/eng.h, src/az.cpp      game engine and tree search (self-play, eval, beam, improve)
 src/opening_search.cpp     finds varied openings that can still finish
 src/nrpa.cpp               Nested Rollout Policy Adaptation search
-src/snrpa.cpp              stabilized GNRPA with a dance-splicing oracle; --rules (gt+ceil) and --repair modes
+src/snrpa.cpp              stabilized GNRPA with a dance-splicing oracle; --rules (gt+ceil), --repair, and
+                           --policy nn|hybrid (neural move policy; tools/nrpa_prior.py trains its prior on a GPU)
 src/nnastar.cpp, nnastar/  NN-guided A* search: data generation, value network, search (found 8,002)
 tools/dance_cpsat.py       experimental exact (CP-SAT) planner for the dance phase; not competitive yet
 tools/reroute_zero_wait.py keeps a tour's sitting moves but re-routes its zero-wait stretches to free visits
@@ -414,6 +415,57 @@ build/nrpa --level 3 --threads 30 --time 3600 --seed-tours data/tours/record_791
   weights).
 - **Without seeds** it doesn't find h8 from a1. That's what `build/opening_search` and the
   curriculum tour set are for.
+
+## NRPA with a neural policy (`snrpa --policy nn|hybrid`)
+
+Plain NRPA keeps one weight per move pattern: (square, which jump, wait, visits to the target). That table can't
+see the board, so "wait 2 on f6 and hop to h7" gets one weight whether that wait strands a big group or not.
+`build/snrpa` can replace or back the table with a small network that does see it:
+
+- **The network** scores one move at a time: 24 features of the move (jump type, wait and minutes, group size,
+  visits, altitude gap to h8, size of the group it lands in, dance squares, ...) through one hidden layer of ReLU
+  units, plus learned embeddings of the knight's square, the target square and the wait. Output: one logit.
+- **`--policy nn`:** the NRPA policy *is* the network. Each adapt step is NRPA's usual log-likelihood gradient,
+  taken by backpropagation: (1/τ) Σ_t [∇f(s_t, chosen) − Σ_m p_t(m) ∇f(s_t, m)]. It is averaged over the tour's
+  moves and clipped, because a network shares its weights across positions and the plain sum overshoots
+  (`--nn-lr 4 --nn-clip 0.5`; with those it learns a fixed tour about as fast as the table by 100 steps).
+  `--carry` keeps each thread's network from one restart to the next.
+- **`--policy hybrid`:** logit = w[key]/τ + `--nn-w` · g(s, m). The table adapts exactly as in plain NRPA, and g
+  is a prior frozen during a restart. Between restarts g is trained by cross-entropy on the moves of the best
+  tours found so far (an elite buffer), so what one restart learns reaches the next. g is trained either in
+  process on the CPU (default), or by `tools/nrpa_prior.py` on a GPU (`--prior-file`, reloaded whenever it changes).
+- **Speed:** network outputs are cached by (state, move) while the weights are unchanged. Per thread: table
+  about 40,000 rollouts/s, hybrid about 10,000 (83% cache hits), pure network about 4,500.
+
+**Benchmark (2026-12-20, one core per policy, 50 minutes each).** Every restart kept the first 20–60 moves of the
+9,497 tour and rebuilt the rest with no warm start, so the scores measure how well each policy searches:
+
+| Policy | Restarts | Mean per restart | Deep anchors (20–32 moves kept): best / median / ≥ 9,000 |
+|---|---|---|---|
+| table (plain snrpa) | 139 | 7,830 | 6,679 / 5,344 / 0 of 47 (8 never finished) |
+| nn | 23 | 9,112 | 7,812 / 7,332 / 0 of 4 |
+| nn --carry | 24 | 8,954 | 7,754 / 7,408 / 0 of 6 |
+| hybrid (CPU-trained prior, 32 units) | 75 | 9,262 | **9,235 / 9,232 / 17 of 25** |
+
+- From anchors at move 33 or later, every policy gets back to 9,464–9,497.
+- From deep anchors the hybrid is far ahead, and its mean rose from 9,128 in its first half of restarts to 9,393
+  in the second: the prior learns the climbs that earlier restarts found and carries them over.
+- That is also its limit: those climbs are the 9,497 family's, so it rebuilds known tours faster rather than
+  finding new ones. The pure network learns more per playout than the table but runs about 9× fewer.
+- Nothing above 9,497 in any run.
+
+**Running it on a 9950X + 5070 Ti** (after `scripts/setup_ubuntu.sh`, inside tmux):
+```
+bash scripts/nnrpa_run.sh bench 60   # the same comparison at 6 threads per policy, plus hybrid_gpu: a 128-unit prior
+                                     # trained on the GPU from that run's own tours; prints the table above at the end
+bash scripts/nnrpa_run.sh prod 8     # 8 h hunt for a tour above 9,497: hybrid NRPA on 30 threads, GPU prior trained on
+                                     # every tour of 9,300+ it finds; FRESH=1 rebuilds from anchors instead of polishing
+```
+- **Output:** each run writes to `runs/nnrpa_<mode>_<date>/`. `trainer.log` shows each training round with its
+  loss and a C++ vs PyTorch check, which must match. In `prod`, anything above 9,497 is in `best.txt` and is
+  flagged "ABOVE SEED" in `search.log`. Check it with `python3 tools/rule_check.py`.
+- **Other knobs:** `THREADS`, `POLICY`, `ANCHOR_MIN`/`ANCHOR_MAX` and `THREADS_PER` (bench) are environment
+  variables. `tools/nnrpa_score.py` scores any set of logs.
 
 ## Training
 

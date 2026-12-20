@@ -100,7 +100,7 @@ def main():
     ap.add_argument('--elite-n', type=int, default=400, help='train on the best this many distinct tours')
     ap.add_argument('--tmax', type=int, default=110, help='positions from the first this many moves of each tour')
     ap.add_argument('--every-min', type=float, default=5.0)
-    ap.add_argument('--epochs', type=int, default=4, help='passes over the rows per round')
+    ap.add_argument('--steps', type=int, default=400, help='Adam steps per round (minibatches drawn with replacement)')
     ap.add_argument('--batch', type=int, default=512)
     ap.add_argument('--lr', type=float, default=1e-3)
     ap.add_argument('--rank-scale', type=float, default=0.0,
@@ -156,14 +156,12 @@ def main():
         val, tr = perm[:nval], perm[nval:]
         model.train()
         tl, tn = 0.0, 0
-        for ep in range(args.epochs):
-            p = tr[torch.randperm(len(tr), device=dev)]
-            for i in range(0, len(p), args.batch):
-                sel = p[i:i + args.batch]
-                ce, _ = loss_of(sel, True)
-                loss = (ce * W[sel]).sum() / W[sel].sum()
-                opt.zero_grad(); loss.backward(); opt.step()
-                tl += float(loss.detach()) * len(sel); tn += len(sel)
+        for _ in range(args.steps):
+            sel = tr[torch.randint(len(tr), (min(args.batch, len(tr)),), device=dev)]
+            ce, _ = loss_of(sel, True)
+            loss = (ce * W[sel]).sum() / W[sel].sum()
+            opt.zero_grad(); loss.backward(); opt.step()
+            tl += float(loss.detach()) * len(sel); tn += len(sel)
         model.eval()
         with torch.no_grad():
             vl, va = (loss_of(val, False) if nval else (torch.zeros(1), torch.zeros(1)))
