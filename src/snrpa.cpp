@@ -23,7 +23,9 @@
 // usage: snrpa --seed-tours FILE --donor FILE:K[:STEP] ... [--level 3] [--iters 100] [--stab 4]
 //              [--tau 1] [--bias 0] [--alpha 1] [--patience 30] [--anchor-min A] [--anchor-max B]
 //              [--threads N] [--time SEC] [--rng R] [--out FILE] [--pool FILE] [--pool-min M]
-//              [--no-flex] [--seed-adapt 10] [--max-tries 8] [--rules [--free-k 4]]
+//              [--no-flex] [--seed-adapt 10] [--max-tries 8] [--rules [--free-k 4]] [--repair]
+// --repair (implies --rules): seeds may fail the rules (e.g. free-wait tours); each is anchored no later
+// than its first unpinned free sink and only rule-valid finishes count.
 #include "eng.h"
 #include <array>
 #include <atomic>
@@ -180,6 +182,22 @@ static bool rule_ok_mv(const vector<Mv>& X) {
   }
   RULE_OK++; return true;
 }
+// index of the first free sink that fails the ceil probes (-1: the tour passes)
+static int first_bad_free(const vector<Mv>& X) {
+  size_t m = X.size(); vector<S> st(m + 1); vector<int> W(m); vector<char> fr(m, 0);
+  S s = start_state(); st[0] = s;
+  for (size_t i = 0; i < m; i++) {
+    int p = s.pos, q = X[i].q;
+    if (X[i].delta > 0 && q != 63 - p && s.alt[q] == s.alt[p]) fr[i] = 1;
+    long long T0 = s.T; apply_move(s, X[i].delta, q); W[i] = (int)(s.T - T0); st[i + 1] = s;
+  }
+  for (size_t i = 0; i < m; i++) {
+    if (!fr[i]) continue;
+    long long t = W[i];
+    if (probe_mv(X, W, st, (int)i, 997 * t + 997LL * 100000 + 1, 997) != 1 || probe_mv(X, W, st, (int)i, 7 * t + 7LL * 1000000 + 3, 7) != 1) return (int)i;
+  }
+  return -1;
+}
 static bool has_free(const vector<Mv>& X) {
   S s = start_state();
   for (auto& m : X) { if (m.delta > 0 && m.q != 63 - s.pos && s.alt[m.q] == s.alt[s.pos]) return true; apply_move(s, m.delta, m.q); }
@@ -298,7 +316,7 @@ static long long tour_minutes(const vector<Mv>& seq) { S s = start_state(); for 
 int main(int argc, char** argv) {
   init_board(); D0 = 1; D0 = h8dist(start_state());
   for (int p = 0; p < 64; p++) { for (int q = 0; q < 64; q++) { KIDX[p][q] = 0; TYP[p][q] = -1; } for (int k = 0; k < NBN[p]; k++) { KIDX[p][NBQ[p][k]] = k; TYP[p][NBQ[p][k]] = NBT[p][k]; } }
-  int LEVEL = 3, THREADS = 1, SEEDADAPT = 10, AMIN = 0, AMAX = 0; double TIME = 0; unsigned RNG = 1; long long POOLMIN = 0;
+  int LEVEL = 3, THREADS = 1, SEEDADAPT = 10, AMIN = 0, AMAX = 0; double TIME = 0; unsigned RNG = 1; long long POOLMIN = 0; bool REPAIR = false;
   string seedFile, outFile = "snrpa_best.txt", poolFile; vector<string> donors;
   for (int i = 1; i < argc; i++) {
     string a = argv[i]; auto nx = [&]() { if (i + 1 >= argc) { fprintf(stderr, "missing value for %s\n", a.c_str()); exit(1); } return string(argv[++i]); };
@@ -307,7 +325,7 @@ int main(int argc, char** argv) {
     else if (a == "--patience") PATIENCE = stoi(nx()); else if (a == "--threads") THREADS = stoi(nx()); else if (a == "--time") TIME = stod(nx());
     else if (a == "--rng") RNG = (unsigned)stoul(nx()); else if (a == "--seed-tours") seedFile = nx(); else if (a == "--seed-adapt") SEEDADAPT = stoi(nx());
     else if (a == "--anchor-min") AMIN = stoi(nx()); else if (a == "--anchor-max") AMAX = stoi(nx());
-    else if (a == "--donor") donors.push_back(nx()); else if (a == "--rules") RULES = true; else if (a == "--free-k") FREEK = stoi(nx()); else if (a == "--no-flex") FLEX = false; else if (a == "--max-tries") MAXTRIES = stoi(nx());
+    else if (a == "--donor") donors.push_back(nx()); else if (a == "--rules") RULES = true; else if (a == "--repair") { RULES = true; REPAIR = true; } else if (a == "--free-k") FREEK = stoi(nx()); else if (a == "--no-flex") FLEX = false; else if (a == "--max-tries") MAXTRIES = stoi(nx());
     else if (a == "--out") outFile = nx(); else if (a == "--pool") poolFile = nx(); else if (a == "--pool-min") POOLMIN = stoll(nx());
     else { fprintf(stderr, "unknown option %s\n", a.c_str()); return 1; }
   }
@@ -324,11 +342,23 @@ int main(int argc, char** argv) {
   // sanity: the oracle must reproduce each seed from its anchor-free start where a template begins
   printf("rules: %s (free sinks of 1-%d units)\n", RULES ? "gt+ceil" : "strict only", FREEK);
   for (auto& t : seeds) if (!RULES && has_free(t)) { fprintf(stderr, "a seed tour has free sinks: use --rules\n"); return 1; }
-  { vector<Mv> none; PREFIX = &none; for (auto& t : seeds) if (RULES && !rule_ok_mv(t)) { fprintf(stderr, "a seed tour fails the rules\n"); return 1; } PREFIX = nullptr; }
+  // --repair: a seed may fail the rules; its anchor is then capped at its first failing free sink,
+  // so that sink and everything after it is searched again, and it never counts as a finished tour
+  vector<int> seedCap(seeds.size()); vector<char> seedOk(seeds.size(), 1);
+  for (size_t i = 0; i < seeds.size(); i++) {
+    seedCap[i] = (int)seeds[i].size() - 1;
+    if (!RULES) continue;
+    int b = first_bad_free(seeds[i]);
+    if (b < 0) continue;
+    if (!REPAIR) { fprintf(stderr, "a seed tour fails the rules (free sink at move %d): use --repair\n", b + 1); return 1; }
+    seedOk[i] = 0; seedCap[i] = b;
+    printf("seed %zu (%lld minutes) fails the rules at move %d: anchors capped at %d\n", i, tour_minutes(seeds[i]), b + 1, b);
+  }
   printf("snrpa: level %d, iters %d, stab %d, tau %.2f, bias %.2f, alpha %.2f, patience %d, flex %d, anchors %d-%d, %d threads\n",
          LEVEL, ITERS, STAB, TAU, BIAS, ALPHA, PATIENCE, (int)FLEX, AMIN, AMAX, THREADS); fflush(stdout);
 
-  std::mutex mtx; Result gbest; for (auto& t : seeds) { long long m = tour_minutes(t); if (m > gbest.minutes) { gbest.seq = t; gbest.minutes = m; gbest.score = (double)m; gbest.finished = true; } }
+  std::mutex mtx; Result gbest;
+  for (size_t i = 0; i < seeds.size(); i++) { if (!seedOk[i]) continue; long long m = tour_minutes(seeds[i]); if (m > gbest.minutes) { gbest.seq = seeds[i]; gbest.minutes = m; gbest.score = (double)m; gbest.finished = true; } }
   printf("best seed: %lld minutes\n", gbest.minutes); fflush(stdout);
   long long seedBest = gbest.minutes;
   auto t0 = std::chrono::steady_clock::now();
@@ -336,23 +366,25 @@ int main(int argc, char** argv) {
   auto worker = [&](int tid) {
     std::mt19937 rng(RNG * 1000003u + tid * 7919u);
     for (int restart = 0; !STOP; restart++) {
-      vector<Mv> seed;
+      vector<Mv> seed; int cap; bool sok;
       { std::lock_guard<std::mutex> lk(mtx);
         // mostly the best tour so far, sometimes another seed (diversity)
-        if (std::uniform_real_distribution<double>(0, 1)(rng) < 0.7) seed = gbest.seq; else seed = seeds[rng() % seeds.size()]; }
-      int hi = min<int>(AMAX, (int)seed.size() - 1), lo = min(AMIN, hi);
+        if (!gbest.seq.empty() && std::uniform_real_distribution<double>(0, 1)(rng) < 0.7) { seed = gbest.seq; cap = (int)seed.size() - 1; sok = true; }
+        else { size_t i = rng() % seeds.size(); seed = seeds[i]; cap = seedCap[i]; sok = seedOk[i]; } }
+      int hi = min<int>(AMAX, cap), lo = min(AMIN, hi);
       int k = std::uniform_int_distribution<int>(lo, hi)(rng);
       S root = start_state(); vector<Mv> prefix(seed.begin(), seed.begin() + k), rest(seed.begin() + k, seed.end());
       for (const Mv& m : prefix) apply_move(root, m.delta, m.q);
       PREFIX = &prefix;
       Policy pol; for (int a = 0; a < SEEDADAPT; a++) adapt(pol, root, rest, ALPHA);
       Result init; init.seq = rest; init.finished = true; { S s = root; for (auto& m : rest) apply_move(s, m.delta, m.q); init.minutes = s.T; init.score = (double)s.T; }
-      Result r = nrpa(LEVEL, root, pol, rng, &init);
+      Result r = nrpa(LEVEL, root, pol, rng, sok ? &init : nullptr);
       r.seq.insert(r.seq.begin(), prefix.begin(), prefix.end());
       std::lock_guard<std::mutex> lk(mtx);
       printf("[%7.0fs] t%d r%d anchor %d: %s %lld (best %lld; %lld rollouts, oracle %lld/%lld)\n", elapsed(), tid, restart, k,
              r.finished ? "finished" : "unfinished", r.minutes, gbest.minutes, (long long)PLAYOUTS, (long long)ORACLE_FIN, (long long)ORACLE_CALLS);
       if (RULES) printf("    rule checks: %lld ok, %lld rejected\n", (long long)RULE_OK, (long long)RULE_BAD);
+      if (RULES && r.finished && !rule_ok_mv(r.seq)) r.finished = false;  // a safety net: checked finishes always pass
       if (r.finished && !poolFile.empty() && r.minutes >= POOLMIN) { FILE* f = fopen(poolFile.c_str(), "a"); if (f) { fprintf(f, "%lld\n%s\n", r.minutes, tour_text(r.seq).c_str()); fclose(f); } }
       if (r.finished && (r.minutes > gbest.minutes || (r.minutes == gbest.minutes && r.seq != gbest.seq))) {
         bool better = r.minutes > gbest.minutes; gbest = r;
