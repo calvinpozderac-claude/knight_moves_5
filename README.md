@@ -135,6 +135,8 @@ and some later jump no longer has the exact altitude difference it needs. Strict
 - **Max-sink pass:** every free sink lengthened as far as the rules allow (`tools/maxsink.py`).
 - **Blind run:** an AlphaZero tree started from scratch, which stalled at 7,970.
 - **Fractional heights:** a build with altitudes in 1/720720 units (`-DHS=720720`), where any whole-minute wait is legal. The best tour it found was 9,433.
+- **Stabilized GNRPA (`build/snrpa --rules`, 2026-12-19/20):** four runs for 2.5 h each, about 1.05 billion rollouts in all. The settings varied: anchors from move 10 to 100, Gibbs temperature and bias, stabilization 2–8, free sinks up to 6 units, and seeding from every rules and strict record tour. Each finish replays a donor dance (2,711 templates from the rules and strict records) and passes the exact ceil check. All four runs reached 9,497 and found three distinct 179/181-move variants, but nothing longer.
+- **Repairing free-wait tours (`build/snrpa --repair`, 25 min × 4):** the free-wait tours of 9,520–9,947 fail the rules only from move 134–153 on, where waits near the end have no later move to pin them. Keeping their openings and searching for a rule-valid ending gave at most 8,847. Those tours win by sinking the floor deeper (F = 197 for 9,947 vs 182) and pay for it with the unpinned final waits, so they are a different family, not a near miss. (`freewait_9286` and `freewait_9290` already pass both rules.)
 
 Nine different tours now reach exactly 9,497. Eight of them share 9,497's last 88 moves and differ only in the climb.
 `tools/tour_anatomy.py` splits a tour as T = 421 + 64F + R − Ψ:
@@ -152,6 +154,7 @@ The largest remaining loss is the climb: it visits dance points (a2, d5, f7 twic
 src/eng.h, src/az.cpp      game engine and tree search (self-play, eval, beam, improve)
 src/opening_search.cpp     finds varied openings that can still finish
 src/nrpa.cpp               Nested Rollout Policy Adaptation search
+src/snrpa.cpp              stabilized GNRPA with a dance-splicing oracle; --rules (gt+ceil) and --repair modes
 src/nnastar.cpp, nnastar/  NN-guided A* search: data generation, value network, search (found 8,002)
 tools/dance_cpsat.py       experimental exact (CP-SAT) planner for the dance phase; not competitive yet
 tools/reroute_zero_wait.py keeps a tour's sitting moves but re-routes its zero-wait stretches to free visits
