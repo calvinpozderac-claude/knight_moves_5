@@ -122,7 +122,7 @@ for rule in ('gt', 'ceil'):
     fp = f'{a.run}/families_{rule}.txt'
     if os.path.exists(fp):
         cur = [l.rstrip('\n').split(' ', 1) for l in open(fp) if '(' in l]
-        if len(cur) == len(FAMS): FAMR[rule] = [(t, int(T)) for T, t in cur]
+        if 0 < len(cur) <= len(FAMS): FAMR[rule] = [(t, int(T)) for T, t in cur] + FAMS[len(cur):]  # families appended to the file keep the old ones' progress
 def save_fams(rule):
     with open(f'{a.run}/families_{rule}.txt.tmp', 'w') as f:
         for t, T in FAMR[rule]: f.write(f'{T} {t}\n')
@@ -134,12 +134,16 @@ log(f'start: best gt {best("gt")}, best ceil {best("ceil")}, pools {len(pools["g
 jobs = {}   # id -> dict(p, rule, dir, t0, mtime, stopped)
 nid = len(os.listdir(f'{a.run}/jobs'))
 paused = []
+VPENS = [40, 80, 150]  # visit-trial penalties per arrival; live via control.json 'vpens'
+FAMBOOST = {}  # family index (str) -> minimum pick weight (the best family has weight 1); live via control.json 'fam_boost'
 def launch(rule):
     global nid
     try:  # live overrides: RUN/control.json may set plns_p, family_p, gt_share
         c = json.load(open(f'{a.run}/control.json'))
-        for k in ('plns_p', 'family_p', 'gt_share'):
+        for k in ('plns_p', 'family_p', 'gt_share', 'visit_p'):
             if k in c and getattr(a, k) != float(c[k]): log(f'control: {k} {getattr(a, k)} -> {c[k]}'); setattr(a, k, float(c[k]))
+        if 'fam_boost' in c and FAMBOOST != c['fam_boost']: log(f'control: fam_boost {FAMBOOST} -> {c["fam_boost"]}'); FAMBOOST.clear(); FAMBOOST.update({str(k): float(v) for k, v in c['fam_boost'].items()})
+        if 'vpens' in c and VPENS != list(c['vpens']): log(f'control: vpens {VPENS} -> {c["vpens"]}'); VPENS[:] = [int(v) for v in c['vpens']]
     except FileNotFoundError: pass
     except Exception as e: log(f'control.json ignored: {e!r}')
     nid += 1; jid = f'J{nid:04d}_{rule}'; d = f'{a.run}/jobs/{jid}'; os.makedirs(d)
@@ -152,7 +156,7 @@ def launch(rule):
     if fam:  # 2026-12-19: weight families by their current best (uniform picks spent ~27% of family jobs on blind families
         #   < 8,500 that cannot reach the record); exp((T - Tmax)/300): 9,300 -> 0.52, 9,000 -> 0.19, 8,500 -> 0.04
         Ts = [T for _, T in FAMR[rule]]; Tm = max(Ts)
-        fidx = random.choices(range(len(FAMS)), weights=[2.718 ** ((T - Tm) / 300) for T in Ts])[0]
+        fidx = random.choices(range(len(FAMS)), weights=[max(2.718 ** ((T - Tm) / 300), FAMBOOST.get(str(k), 0)) for k, T in enumerate(Ts)])[0]
     if fam: start = FAMR[rule][fidx]
     else:  # 2026-12-19: jobs from the best / top-10 near-copies gained +2 in 71 jobs; most go to ranks 10-80 now
         r = random.random()
@@ -177,7 +181,7 @@ def launch(rule):
         #   the families onto it); now it is mostly ANOTHER family's dance (cross-dance, weighted by score), and a share of
         #   jobs use a sliding cut on the start (the prefix search then re-plans the early dance too)
         r = random.random()
-        if r < 0.2 or not FAMS: tpl, tsrc = top[0], 'best'
+        if r < (0.6 if fidx is not None and str(fidx) in FAMBOOST else 0.2) or not FAMS: tpl, tsrc = top[0], 'best'
         else:
             Ts = [T for _, T in FAMR[rule]]; Tm = max(Ts)
             k2 = random.choices(range(len(FAMS)), weights=[0 if k == fidx else 2.718 ** ((T - Tm) / 300) for k, T in enumerate(Ts)])[0]
@@ -192,14 +196,17 @@ def launch(rule):
                '--t0', '40', '--budget', '400000', '--dmax', '8', '--pdmax', '4', '--rmax', '8', '--wide', '8',
                '--skel', '0.5', '--reroute', '0.05', '--free', str(free), '--time', str(a.tl), '--out', f'{d}/best.txt']
     core = pick_core() if a.pin else None
-    if kind == 'lns' and random.random() < a.visit_p:
+    vroll = random.random()
+    if kind == 'lns': log(f'visit roll {vroll:.2f} vs visit_p {a.visit_p}')
+    if kind == 'lns' and vroll < a.visit_p:
         # 2026-12-19 visit trial (the README's lever: the climb spends visits on dance sitters, ~5-8 lost dance sits of
         #   ~70-150 min each; the 9,329 record came from such a trial under strict rules): stage 1 penalises arrivals at
         #   1-5 of the start's prefix-visited dance sitters before the dance, stage 2 = plain LNS from stage 1's best
         try: an = anatomy(start[0]); vs = sorted(an['prefix_visits_on_sitters']); ds = an['dance_start']
-        except Exception: vs = []
+        except Exception as e: vs = []; ds = 0; log(f'visit trial skipped: anatomy failed {e!r}')
+        if not (vs and ds > 20): log(f'visit trial skipped: prefix-visited sitters {vs}, dance start {ds}')
         if vs and ds > 20:
-            vs = random.sample(vs, random.randint(1, len(vs))); V = random.choice([40, 80, 150])
+            vs = random.sample(vs, random.randint(1, len(vs))); V = random.choice(VPENS)
             c1 = [x if x != f'{d}/best.txt' else f'{d}/best.txt' for x in cmd]
             i = c1.index('--time'); c1[i + 1] = str(a.tl // 2)
             i = c1.index('--focus'); c1[i + 1:i + 4] = ['1', str(ds), '0.8']  # windows mostly in the climb

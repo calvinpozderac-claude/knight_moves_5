@@ -28,6 +28,23 @@
 // hybrid: table + a network prior trained on elite tours between restarts). --no-init drops the warm start.
 // --repair (implies --rules): seeds may fail the rules (e.g. free-wait tours); each is anchored no later
 // than its first unpinned free sink and only rule-valid finishes count.
+// Hunt options (2026-12-20):
+//   --dvis B [--dvis-until M]  GNRPA prior against the climb landing on dance squares: every policy move before
+//                              move M (default 90) that lands on a dance square gets -B on its logit. Each such
+//                              landing uses a visit the dance needs (9,497's climb costs it about 6 sits).
+//   --dance-tour FILE[:K]      dance squares = squares sat on from move K (default 90) on in FILE's first tour
+//                              (default: the longest seed); also the network's dance feature.
+//   --gbest-p P                a restart anchors on the best tour so far with probability P (default 0.7), else
+//                              on a random seed.
+//   --donor-all                every tour in a --donor file gives templates (default: only the first).
+//   --prior-k K                hybrid ensemble prior: --prior-file FILE names FILE.0 .. FILE.K-1 (each reloaded when it
+//                              changes); every restart draws one member at random (Thompson sampling over priors).
+//   --export-v2                --export-rows also writes, per row, the tour's line in its --rows-from file, the move
+//                              number, the minutes so far and the full state (for tools/nrpa_awr.py's value network).
+//   --tm-dedupe                identical templates are kept once (by default a dance shared by several donors
+//                              is tried more often, which favours it).
+//   --tm-window W              the oracle only tries templates that started within W moves of the rollout's
+//                              current move number in their donor (0: any).
 #include "eng.h"
 #include <array>
 #include <atomic>
@@ -36,6 +53,8 @@
 #include <thread>
 #include <cstring>
 #include <map>
+#include <set>
+#include <algorithm>
 #include <sys/stat.h>
 
 struct Mv { int delta, q; bool operator==(const Mv& o) const { return delta == o.delta && q == o.q; } };
@@ -48,6 +67,9 @@ static inline uint32_t code_of(const S& s, int delta, int q) {
 }
 static double TAU = 1, BIAS = 0, ALPHA = 1, D0 = 1;
 static int ITERS = 100, STAB = 4, PATIENCE = 30, MAXTRIES = 8; static bool FLEX = true;
+static bool TMDEDUPE = false; static double DVIS = 0, GBESTP = 0.7; static int DVIS_UNTIL = 90, TMWIN = 0;
+static bool DANCE[64];
+static thread_local int ROOTIDX = 0, CUR_IDX = 0;  // moves before the search root; move number being chosen
 // --rules: the rules of 2026-12-14 (gt + ceil). Besides pinned moves, a "free sink" waits k = 1..--free-k units and
 // then hops (knight move) to a level square of the knight's group; a finished tour must pass the exact ceil test
 // (as src/mz3.cpp): for every free sink, two huge lengthenings of that wait must each break a later jump.
@@ -64,10 +86,15 @@ static inline void gen_moves(const S& s, vector<pair<int, int>>& mv) {
   }
 }
 static inline int move_minutes(const S& s, int d) { return d ? d * group_n(s, s.pos) : 0; }
-static inline double move_logit(const Policy& pol, const S& s, int d, int q) {
-  double x = pol.w[code_of(s, d, q)] / TAU;
+// GNRPA priors added to every logit: the wait prior (--bias) and the climb's dance-square prior (--dvis)
+static inline double xbias(const S& s, int d, int q) {
+  double x = 0;
   if (BIAS != 0 && d) x += BIAS * move_minutes(s, d) / 100.0;
+  if (DVIS != 0 && CUR_IDX < DVIS_UNTIL && DANCE[q]) x -= DVIS;
   return x;
+}
+static inline double move_logit(const Policy& pol, const S& s, int d, int q) {
+  return pol.w[code_of(s, d, q)] / TAU + xbias(s, d, q);
 }
 static double h8dist(const S& s) {
   int p = s.pos; double dx = 7 - p % 8, dy = 7 - p / 8, dz = (double)s.alt[H8] - s.alt[p];
@@ -76,7 +103,7 @@ static double h8dist(const S& s) {
 
 // ---------------- dance oracle ----------------
 struct TMv { int q, dz, fk; };
-struct Tmpl { int start; vector<TMv> mv; vector<array<uint8_t, 64>> need; };  // need[i][x]: visits to x in mv[i..]
+struct Tmpl { int start, k; vector<TMv> mv; vector<array<uint8_t, 64>> need; };  // need[i][x]: visits to x in mv[i..]
 static vector<Tmpl> TM;
 static vector<int> TM_AT[64];  // templates by first square
 static std::atomic<long long> ORACLE_CALLS{0}, ORACLE_FIN{0};
@@ -129,7 +156,7 @@ static bool replay(S s, const Tmpl& tm, vector<Mv>& out, long long& Tfin) {
 }
 static void add_template(const vector<Mv>& tour, int k) {
   if (k < 0 || k >= (int)tour.size() - 4) return;
-  S t = start_state(); Tmpl tm;
+  S t = start_state(); Tmpl tm; tm.k = k;
   for (int i = 0; i < (int)tour.size(); i++) {
     if (i == k) tm.start = t.pos;
     int p = t.pos, q = tour[i].q, fk = (tour[i].delta > 0 && q != 63 - p && t.alt[q] == t.alt[p]) ? tour[i].delta : 0;
@@ -138,6 +165,10 @@ static void add_template(const vector<Mv>& tour, int k) {
   }
   tm.need.assign(tm.mv.size() + 1, array<uint8_t, 64>{});
   for (int i = (int)tm.mv.size() - 1; i >= 0; i--) { tm.need[i] = tm.need[i + 1]; if (tm.mv[i].q != H8) tm.need[i][tm.mv[i].q]++; }
+  static std::set<string> seen;  // --tm-dedupe: identical templates (donors sharing a dance) are kept once
+  string key((const char*)&tm.start, sizeof(int));
+  for (auto& m : tm.mv) { int v[3] = {m.q, m.dz, m.fk}; key.append((const char*)v, sizeof v); }
+  if (TMDEDUPE && !seen.insert(key).second) return;
   TM_AT[tm.start].push_back((int)TM.size()); TM.push_back(std::move(tm));
 }
 
@@ -234,7 +265,6 @@ static void net_layout(int h) {
   NH = h; oW1 = 0; ob1 = NH * NF; oEp = ob1 + NH; oEq = oEp + 64 * NH; oEd = oEq + 64 * NH; ow2 = oEd + 32 * NH; ob2 = ow2 + NH; NP = ob2 + 1;
 }
 static double NNLR = 4.0, NNW = 1.0, NNLR2 = 1e-3, NNCLIP = 0.5; static int NNTRAIN = 300, NNBATCH = 16, NNTMAX = 110, ELN = 48;
-static bool DANCE[64];
 static vector<float> net_init(std::mt19937& rng) {
   vector<float> P(NP, 0.f); std::normal_distribution<float> g(0, 1);
   float s1 = sqrtf(2.f / NF); for (int i = 0; i < NH * NF; i++) P[oW1 + i] = g(rng) * s1;
@@ -302,8 +332,7 @@ static inline double logit2(const Policy& pol, const S& s, const SF& f, int d, i
   if (POLMODE == 0) x = pol.w[code_of(s, d, q)] / TAU;
   else if (POLMODE == 1) x = net_cached(pol.net.data(), s, f, d, q) / TAU;
   else x = pol.w[code_of(s, d, q)] / TAU + (PRI ? NNW * net_cached(PRI, s, f, d, q) : 0.0);
-  if (BIAS != 0 && d) x += BIAS * move_minutes(s, d) / 100.0;
-  return x;
+  return x + xbias(s, d, q);
 }
 // --policy nn: one NRPA adapt step on the network (gradient of log P(seq), applied after the pass)
 static void adapt_nn(Policy& pol, const S& root, const vector<Mv>& seq, double lr) {
@@ -311,7 +340,7 @@ static void adapt_nn(Policy& pol, const S& root, const vector<Mv>& seq, double l
   G.assign(NP, 0.f); const float* P = pol.net.data(); S s = root; int ns = 0;
   for (const Mv& m : seq) {
     if (m.q == H8) break;
-    ns++;
+    CUR_IDX = ROOTIDX + ns; ns++;
     gen_moves(s, mv); SF f; state_feat(s, f);
     vector<pair<int, int>> c; int ci = -1;
     for (auto& x : mv) if (x.second != H8) { if (x.first == m.delta && x.second == m.q) ci = (int)c.size(); c.push_back(x); }
@@ -319,8 +348,7 @@ static void adapt_nn(Policy& pol, const S& root, const vector<Mv>& seq, double l
     size_t n = c.size(); XS.resize(n * NF); HS2.resize(n * NH); e.resize(n); double mx = -1e300, z = 0;
     for (size_t i = 0; i < n; i++) {
       move_feat(s, f, c[i].first, c[i].second, &XS[i * NF]);
-      double x = net_fwd(P, &XS[i * NF], f.p, c[i].second, c[i].first, &HS2[i * NH]) / TAU;
-      if (BIAS != 0 && c[i].first) x += BIAS * move_minutes(s, c[i].first) / 100.0;
+      double x = net_fwd(P, &XS[i * NF], f.p, c[i].second, c[i].first, &HS2[i * NH]) / TAU + xbias(s, c[i].first, c[i].second);
       e[i] = x; mx = max(mx, x);
     }
     for (auto& x : e) { x = exp(x - mx); z += x; }
@@ -338,16 +366,23 @@ static std::mutex EMX; static vector<Elite> ELITE; static vector<float> ADM, ADV
 static std::atomic<long long> NN_STEPS{0}; static double NN_LOSS = 0;
 // --prior-file: a prior trained elsewhere (tools/nrpa_prior.py, on a GPU), reloaded whenever the file changes
 static string PRIORFILE; static long long PRIOR_MTIME = -1; static int PRIOR_LOADS = 0;
-static bool prior_load() {  // caller holds EMX
-  struct stat sb; if (stat(PRIORFILE.c_str(), &sb) != 0) return false;
-  long long mt = (long long)sb.st_mtim.tv_sec * 1000000000LL + sb.st_mtim.tv_nsec; if (mt == PRIOR_MTIME) return false;
-  PRIOR_MTIME = mt;
-  FILE* f = fopen(PRIORFILE.c_str(), "rb"); if (!f) return false;
+static bool load_prior_file(const string& fn, long long& mtime, vector<float>& out) {
+  struct stat sb; if (stat(fn.c_str(), &sb) != 0) return false;
+  long long mt = (long long)sb.st_mtim.tv_sec * 1000000000LL + sb.st_mtim.tv_nsec; if (mt == mtime) return false;
+  mtime = mt;
+  FILE* f = fopen(fn.c_str(), "rb"); if (!f) return false;
   char mg[8]; int hd[2]; bool ok = fread(mg, 1, 8, f) == 8 && fread(hd, 4, 2, f) == 2 && !memcmp(mg, "NRPAPRI1", 8);
-  if (ok && (hd[0] != NF || hd[1] != NH)) { fprintf(stderr, "prior %s has %d features, %d hidden units; this run uses %d, %d (--nn-hidden)\n", PRIORFILE.c_str(), hd[0], hd[1], NF, NH); ok = false; }
+  if (ok && (hd[0] != NF || hd[1] != NH)) { fprintf(stderr, "prior %s has %d features, %d hidden units; this run uses %d, %d (--nn-hidden)\n", fn.c_str(), hd[0], hd[1], NF, NH); ok = false; }
   vector<float> P(NP); if (ok) ok = fread(P.data(), 4, NP, f) == (size_t)NP;
   fclose(f); if (!ok) return false;
-  GNET = std::move(P); PRIOR_LOADS++; return true;
+  out = std::move(P); PRIOR_LOADS++; return true;
+}
+static bool prior_load() { return load_prior_file(PRIORFILE, PRIOR_MTIME, GNET); }  // caller holds EMX
+// --prior-k: an ensemble of priors FILE.0 .. FILE.K-1 (caller holds EMX)
+static int PRIORK = 0; static vector<vector<float>> GNETS; static vector<long long> GMT;
+static void prior_load_all() {
+  if ((int)GNETS.size() != PRIORK) { GNETS.assign(PRIORK, {}); GMT.assign(PRIORK, -1); }
+  for (int i = 0; i < PRIORK; i++) load_prior_file(PRIORFILE + "." + std::to_string(i), GMT[i], GNETS[i]);
 }
 static void elite_add(const vector<Mv>& seq, long long T) {  // caller holds EMX
   for (auto& e : ELITE) if (e.seq == seq) return;
@@ -410,9 +445,15 @@ static Result playout(const S& root, const Policy& pol, std::mt19937& rng) {
   while (true) {
     // the oracle: splice in a donor dance from here
     if (tries < MAXTRIES && !TM_AT[s.pos].empty()) {
-      const auto& lst = TM_AT[s.pos]; size_t n = lst.size(), off = rng() % n;
+      const auto& L = TM_AT[s.pos]; size_t b0 = 0, n = L.size();
+      if (TMWIN > 0) {  // TM_AT lists are sorted by donor move number: try only templates near this one
+        int cur = ROOTIDX + (int)r.seq.size();
+        b0 = std::lower_bound(L.begin(), L.end(), cur - TMWIN, [](int id, int v) { return TM[id].k < v; }) - L.begin();
+        n = std::upper_bound(L.begin(), L.end(), cur + TMWIN, [](int v, int id) { return v < TM[id].k; }) - L.begin() - b0;
+      }
+      size_t off = n ? rng() % n : 0;
       for (size_t j = 0; j < n && tries < MAXTRIES; j++) {
-        int id = lst[(off + j) % n];
+        int id = L[b0 + (off + j) % n];
         if (stamp[id] == gen) continue;
         if (tm_delta(s, TM[id].mv[0]) < 0) continue;  // cheap filter: first move must work
         stamp[id] = gen; tries++;
@@ -420,7 +461,7 @@ static Result playout(const S& root, const Policy& pol, std::mt19937& rng) {
         if (replay(s, TM[id], tail, T)) { bump(ORACLE_FIN, L_OF); offer(T, r.seq, &tail, nullptr); }
       }
     }
-    gen_moves(s, mv);
+    gen_moves(s, mv); CUR_IDX = ROOTIDX + (int)r.seq.size();
     w.clear(); double mx = -1e300; int nonfin = 0; SF f; if (POLMODE) state_feat(s, f);
     for (auto& [d, q] : mv) {
       if (q == H8) { S c = s; apply_move(c, d, q); Mv last{d, q}; offer(c.T, r.seq, nullptr, &last); w.push_back(-1e300); continue; }
@@ -444,10 +485,10 @@ static void adapt(Policy& pol, const S& root, const vector<Mv>& seq, double alph
   if (POLMODE == 1) { adapt_nn(pol, root, seq, NNLR); return; }
   static thread_local vector<pair<uint32_t, float>> upd; upd.clear();
   static thread_local vector<pair<int, int>> mv; static thread_local vector<double> e;
-  S s = root;
+  S s = root; int idx = ROOTIDX;
   for (const Mv& m : seq) {
     if (m.q == H8) break;
-    gen_moves(s, mv);
+    gen_moves(s, mv); CUR_IDX = idx++;
     e.clear(); double z = 0, mx = -1e300; SF f; if (POLMODE) state_feat(s, f);
     for (auto& [d, q] : mv) { double x = q == H8 ? -1e300 : POLMODE ? logit2(pol, s, f, d, q) : move_logit(pol, s, d, q); e.push_back(x); mx = max(mx, x); }
     for (auto& x : e) { x = x <= -1e299 ? 0 : exp(x - mx); z += x; }
@@ -475,16 +516,16 @@ static Result nrpa(int level, const S& root, Policy pol, std::mt19937& rng, cons
   return best;
 }
 
-static vector<vector<Mv>> read_tours(const char* fn) {
+static vector<vector<Mv>> read_tours(const char* fn, vector<int>* lines = nullptr) {
   vector<vector<Mv>> out; FILE* f = fopen(fn, "r"); if (!f) { fprintf(stderr, "cannot open %s\n", fn); exit(1); }
-  static char line[200000];
-  while (fgets(line, sizeof line, f)) {
+  static thread_local char line[200000]; int ln = -1;
+  while (fgets(line, sizeof line, f)) { ln++;
     vector<Mv> t; S s = start_state(); char* p = line; int w; char sq[8];
     while ((p = strchr(p, '(')) && sscanf(p, "(%d, %2s)", &w, sq) == 2) {
       int q = (sq[0] - 'a') + 8 * (sq[1] - '1'); int n = group_n(s, s.pos); int d = w / max(1, n);
       t.push_back({d, q}); apply_move(s, d, q); p++;
     }
-    if (t.size() > 1 && t.back().q == H8) out.push_back(t);
+    if (t.size() > 1 && t.back().q == H8) { out.push_back(t); if (lines) lines->push_back(ln); }
   }
   fclose(f); return out;
 }
@@ -499,7 +540,7 @@ int main(int argc, char** argv) {
   init_board(); D0 = 1; D0 = h8dist(start_state());
   for (int p = 0; p < 64; p++) { for (int q = 0; q < 64; q++) { KIDX[p][q] = 0; TYP[p][q] = -1; } for (int k = 0; k < NBN[p]; k++) { KIDX[p][NBQ[p][k]] = k; TYP[p][NBQ[p][k]] = NBT[p][k]; } }
   int LEVEL = 3, THREADS = 1, SEEDADAPT = 10, AMIN = 0, AMAX = 0; double TIME = 0; unsigned RNG = 1; long long POOLMIN = 0; bool REPAIR = false, NOINIT = false, CARRY = false, ELSEEDS = true;
-  string seedFile, outFile = "snrpa_best.txt", poolFile, exportFile; vector<string> donors, rowsFrom; int NHOPT = 32;
+  string seedFile, outFile = "snrpa_best.txt", poolFile, exportFile, danceTour; bool DONORALL = false, EXPV2 = false; vector<string> donors, rowsFrom; int NHOPT = 32;
   for (int i = 1; i < argc; i++) {
     string a = argv[i]; auto nx = [&]() { if (i + 1 >= argc) { fprintf(stderr, "missing value for %s\n", a.c_str()); exit(1); } return string(argv[++i]); };
     if (a == "--level") LEVEL = stoi(nx()); else if (a == "--iters") ITERS = stoi(nx()); else if (a == "--stab") STAB = stoi(nx());
@@ -513,6 +554,8 @@ int main(int argc, char** argv) {
     else if (a == "--nn-train") NNTRAIN = stoi(nx()); else if (a == "--nn-batch") NNBATCH = stoi(nx()); else if (a == "--nn-tmax") NNTMAX = stoi(nx()); else if (a == "--elite-n") ELN = stoi(nx());
     else if (a == "--nn-hidden") NHOPT = stoi(nx()); else if (a == "--prior-file") PRIORFILE = nx();
     else if (a == "--export-rows") exportFile = nx(); else if (a == "--rows-from") rowsFrom.push_back(nx());
+    else if (a == "--dvis") DVIS = stod(nx()); else if (a == "--dvis-until") DVIS_UNTIL = stoi(nx()); else if (a == "--gbest-p") GBESTP = stod(nx());
+    else if (a == "--dance-tour") danceTour = nx(); else if (a == "--donor-all") DONORALL = true; else if (a == "--tm-window") TMWIN = stoi(nx()); else if (a == "--tm-dedupe") TMDEDUPE = true; else if (a == "--prior-k") PRIORK = stoi(nx()); else if (a == "--export-v2") EXPV2 = true;
     else if (a == "--no-elite-seeds") ELSEEDS = false; else if (a == "--no-init") NOINIT = true; else if (a == "--carry") CARRY = true;
     else if (a == "--out") outFile = nx(); else if (a == "--pool") poolFile = nx(); else if (a == "--pool-min") POOLMIN = stoll(nx());
     else { fprintf(stderr, "unknown option %s\n", a.c_str()); return 1; }
@@ -523,8 +566,10 @@ int main(int argc, char** argv) {
     size_t c1 = d.find(':'); string fn = d.substr(0, c1); int k = 0, step = 0;
     if (c1 != string::npos) { size_t c2 = d.find(':', c1 + 1); k = stoi(d.substr(c1 + 1, c2 - c1 - 1)); if (c2 != string::npos) step = stoi(d.substr(c2 + 1)); }
     auto ts = read_tours(fn.c_str()); if (ts.empty()) { fprintf(stderr, "no finished tour in %s\n", fn.c_str()); return 1; }
-    for (int kk = k; kk < (int)ts[0].size() - 4; kk += (step > 0 ? step : 1 << 30)) add_template(ts[0], kk);
+    for (size_t ti = 0; ti < (DONORALL ? ts.size() : 1); ti++)
+      for (int kk = k; kk < (int)ts[ti].size() - 4; kk += (step > 0 ? step : 1 << 30)) add_template(ts[ti], kk);
   }
+  for (auto& L : TM_AT) std::stable_sort(L.begin(), L.end(), [](int a, int b) { return TM[a].k < TM[b].k; });
   printf("%zu dance templates\n", TM.size());
   vector<vector<Mv>> seeds; if (!seedFile.empty()) seeds = read_tours(seedFile.c_str());
   if (seeds.empty()) { fprintf(stderr, "need --seed-tours\n"); return 1; }
@@ -544,21 +589,38 @@ int main(int argc, char** argv) {
     seedOk[i] = 0; seedCap[i] = b;
     printf("seed %zu (%lld minutes) fails the rules at move %d: anchors capped at %d\n", i, tour_minutes(seeds[i]), b + 1, b);
   }
-  {  // dance squares (a network feature): squares sat on from move 90 on in the longest seed
-    size_t bi = 0; for (size_t i = 1; i < seeds.size(); i++) if (tour_minutes(seeds[i]) > tour_minutes(seeds[bi])) bi = i;
-    for (size_t i = 90; i < seeds[bi].size(); i++) if (seeds[bi][i].delta > 0) { S t = start_state(); for (size_t j = 0; j < i; j++) apply_move(t, seeds[bi][j].delta, seeds[bi][j].q); DANCE[t.pos] = true; }
+  {  // dance squares (a network feature and --dvis): squares sat on from move K (90) on in --dance-tour or the longest seed
+    vector<Mv> dt; int dk = 90;
+    if (!danceTour.empty()) {
+      size_t c = danceTour.find(':'); if (c != string::npos) { dk = stoi(danceTour.substr(c + 1)); danceTour = danceTour.substr(0, c); }
+      auto ts = read_tours(danceTour.c_str()); if (ts.empty()) { fprintf(stderr, "no finished tour in %s\n", danceTour.c_str()); return 1; } dt = ts[0];
+    } else { size_t bi = 0; for (size_t i = 1; i < seeds.size(); i++) if (tour_minutes(seeds[i]) > tour_minutes(seeds[bi])) bi = i; dt = seeds[bi]; }
+    S t = start_state(); int nd = 0;
+    for (size_t i = 0; i < dt.size(); i++) { if ((int)i >= dk && dt[i].delta > 0 && !DANCE[t.pos]) { DANCE[t.pos] = true; nd++; } apply_move(t, dt[i].delta, dt[i].q); }
+    if (DVIS != 0) { printf("dvis %.2f before move %d on %d dance squares:", DVIS, DVIS_UNTIL, nd); for (int q = 0; q < 64; q++) if (DANCE[q]) printf(" %s", nm(q).c_str()); printf("\n"); }
   }
   if (!exportFile.empty()) {  // training rows for tools/nrpa_prior.py from the best --elite-n distinct tours
-    std::map<string, int> seen; vector<pair<long long, vector<Mv>>> T; long long nread = 0;
-    for (auto& fn : rowsFrom) {
-      struct stat sb; if (stat(fn.c_str(), &sb) != 0) continue;
-      for (auto& t : read_tours(fn.c_str())) { nread++; if (!seen.emplace(tour_text(t), 1).second) continue; T.push_back({tour_minutes(t), t}); }
+    std::map<string, int> seen; vector<pair<long long, vector<Mv>>> T; vector<int> Tsrc; long long nread = 0; int fbase = 0;
+    for (auto& fn : rowsFrom) {  // a tour's source: (file index) * 2^24 + its line in that file
+      struct stat sb; if (stat(fn.c_str(), &sb) != 0) { fbase++; continue; }
+      vector<int> ln; auto ts = read_tours(fn.c_str(), &ln);
+      for (size_t i = 0; i < ts.size(); i++) { nread++; if (!seen.emplace(tour_text(ts[i]), 1).second) continue; T.push_back({tour_minutes(ts[i]), ts[i]}); Tsrc.push_back(fbase * (1 << 24) + ln[i]); }
+      fbase++;
     }
-    std::stable_sort(T.begin(), T.end(), [](auto& a, auto& b) { return a.first > b.first; });
-    vector<pair<long long, vector<Mv>>> E;
-    for (auto& t : T) { if ((int)E.size() >= ELN) break; if (RULES && !rule_ok_mv(t.second)) continue; E.push_back(std::move(t)); }
+    vector<int> ord(T.size()); for (size_t i = 0; i < ord.size(); i++) ord[i] = (int)i;
+    std::stable_sort(ord.begin(), ord.end(), [&](int a, int b) { return T[a].first > T[b].first; });
+    vector<pair<long long, vector<Mv>>> E; vector<int> Esrc; std::set<string> seenPre;  // one tour per trained prefix: copies would only re-weight it
+    for (int oi : ord) {
+      auto& t = T[oi];
+      if ((int)E.size() >= ELN) break;
+      vector<Mv> pre(t.second.begin(), t.second.begin() + min<size_t>(t.second.size(), NNTMAX));
+      if (!seenPre.insert(tour_text(pre)).second) continue;
+      if (RULES && !rule_ok_mv(t.second)) continue; E.push_back(std::move(t)); Esrc.push_back(Tsrc[oi]);
+    }
     vector<int> rs{0}, rt, rm; vector<float> fx; vector<int16_t> ix; vector<pair<int, int>> mv;
-    for (auto& [Tm, tour] : E) {
+    vector<int> rti, rmi, rTs; vector<int16_t> ralt; vector<uint8_t> rvis;  // --export-v2: tour, move number, minutes so far, state
+    for (size_t ei = 0; ei < E.size(); ei++) {
+      auto& [Tm, tour] = E[ei];
       S s = start_state();
       for (int t = 0; t < (int)tour.size() - 1 && t < NNTMAX; t++) {
         const Mv& m = tour[t]; if (m.q == H8) break;
@@ -568,13 +630,24 @@ int main(int argc, char** argv) {
         if (ci < 0) { ci = (int)c.size(); c.push_back({m.delta, m.q}); }
         for (auto& [d, q] : c) { float xf[NF]; move_feat(s, f, d, q, xf); fx.insert(fx.end(), xf, xf + NF); ix.push_back((int16_t)f.p); ix.push_back((int16_t)q); ix.push_back((int16_t)min(d, 31)); }
         rt.push_back(ci); rm.push_back((int)Tm); rs.push_back(rs.back() + (int)c.size());
+        if (EXPV2) {
+          rti.push_back((int)ei); rmi.push_back(t); rTs.push_back(s.T);
+          for (int k = 0; k < 64; k++) { ralt.push_back((int16_t)max(-30000, min(30000, (int)s.alt[k] - (int)s.alt[s.pos]))); rvis.push_back(s.vis[k]); }
+        }
         apply_move(s, m.delta, m.q);
       }
     }
     string tmp = exportFile + ".tmp"; FILE* f = fopen(tmp.c_str(), "wb"); if (!f) { fprintf(stderr, "cannot write %s\n", tmp.c_str()); return 1; }
-    int hd[3] = {NF, (int)rt.size(), rs.back()}; fwrite("NRPAROWS", 1, 8, f); fwrite(hd, 4, 3, f);
+    int hd[3] = {NF, (int)rt.size(), rs.back()}; fwrite(EXPV2 ? "NRPAROW2" : "NRPAROWS", 1, 8, f); fwrite(hd, 4, 3, f);
     fwrite(rs.data(), 4, rs.size(), f); fwrite(rt.data(), 4, rt.size(), f); fwrite(rm.data(), 4, rm.size(), f);
-    fwrite(fx.data(), 4, fx.size(), f); fwrite(ix.data(), 2, ix.size(), f); fclose(f); rename(tmp.c_str(), exportFile.c_str());
+    fwrite(fx.data(), 4, fx.size(), f); fwrite(ix.data(), 2, ix.size(), f);
+    if (EXPV2) {  // then: ntours, per tour its source (file * 2^24 + line); per row tour index, move number, minutes so far,
+                  // altitudes relative to the knight's square [64] (int16), visits [64] (uint8)
+      int nt = (int)E.size(); fwrite(&nt, 4, 1, f); fwrite(Esrc.data(), 4, Esrc.size(), f);
+      fwrite(rti.data(), 4, rti.size(), f); fwrite(rmi.data(), 4, rmi.size(), f); fwrite(rTs.data(), 4, rTs.size(), f);
+      fwrite(ralt.data(), 2, ralt.size(), f); fwrite(rvis.data(), 1, rvis.size(), f);
+    }
+    fclose(f); rename(tmp.c_str(), exportFile.c_str());
     if (!PRIORFILE.empty() && prior_load()) {  // parity check for tools/nrpa_prior.py: this prior's loss on these rows, in C++
       double loss = 0; float h[NHMAX];
       for (size_t r = 0; r < rt.size(); r++) {
@@ -593,15 +666,16 @@ int main(int argc, char** argv) {
     std::mt19937 r0(RNG * 7 + 1); GNET = net_init(r0); ADM.assign(NP, 0.f); ADV.assign(NP, 0.f);
     if (!PRIORFILE.empty()) {
       NNTRAIN = 0;  // the prior comes from the file (tools/nrpa_prior.py) and is reloaded whenever it changes
-      bool ok = prior_load(); printf("hybrid prior: %d params from %s (%s)\n", NP, PRIORFILE.c_str(), ok ? "loaded" : "not loaded yet: uniform until a valid file appears");
+      bool ok = false; if (PRIORK > 0) { prior_load_all(); for (auto& g : GNETS) ok |= !g.empty(); } else ok = prior_load();
+      printf("hybrid prior: %d params from %s%s (%s)\n", NP, PRIORFILE.c_str(), PRIORK > 0 ? (".0-" + std::to_string(PRIORK - 1)).c_str() : "", ok ? "loaded" : "not loaded yet: uniform until a valid file appears");
     } else {
       if (ELSEEDS) { for (size_t i = 0; i < seeds.size(); i++) if (seedOk[i]) elite_add(seeds[i], tour_minutes(seeds[i])); prior_train(r0, NNTRAIN * 10); }
       printf("hybrid prior: %d params, %zu elite tours, pretrain loss %.3f\n", NP, ELITE.size(), NN_LOSS);
     }
   }
   printf("policy: %s%s%s\n", POLMODE == 0 ? "table" : POLMODE == 1 ? "nn" : "hybrid", CARRY ? " (carried across restarts)" : "", NOINIT ? ", no warm start" : "");
-  printf("snrpa: level %d, iters %d, stab %d, tau %.2f, bias %.2f, alpha %.2f, patience %d, flex %d, anchors %d-%d, %d threads\n",
-         LEVEL, ITERS, STAB, TAU, BIAS, ALPHA, PATIENCE, (int)FLEX, AMIN, AMAX, THREADS); fflush(stdout);
+  printf("snrpa: level %d, iters %d, stab %d, tau %.2f, bias %.2f, alpha %.2f, patience %d, flex %d, anchors %d-%d, %d threads, gbest-p %.2f, tm-window %d, max-tries %d\n",
+         LEVEL, ITERS, STAB, TAU, BIAS, ALPHA, PATIENCE, (int)FLEX, AMIN, AMAX, THREADS, GBESTP, TMWIN, MAXTRIES); fflush(stdout);
 
   std::mutex mtx; Result gbest;
   for (size_t i = 0; i < seeds.size(); i++) { if (!seedOk[i]) continue; long long m = tour_minutes(seeds[i]); if (m > gbest.minutes) { gbest.seq = seeds[i]; gbest.minutes = m; gbest.score = (double)m; gbest.finished = true; } }
@@ -615,16 +689,24 @@ int main(int argc, char** argv) {
       vector<Mv> seed; int cap; bool sok;
       { std::lock_guard<std::mutex> lk(mtx);
         // mostly the best tour so far, sometimes another seed (diversity)
-        if (!gbest.seq.empty() && std::uniform_real_distribution<double>(0, 1)(rng) < 0.7) { seed = gbest.seq; cap = (int)seed.size() - 1; sok = true; }
+        if (!gbest.seq.empty() && std::uniform_real_distribution<double>(0, 1)(rng) < GBESTP) { seed = gbest.seq; cap = (int)seed.size() - 1; sok = true; }
         else { size_t i = rng() % seeds.size(); seed = seeds[i]; cap = seedCap[i]; sok = seedOk[i]; } }
       int hi = min<int>(AMAX, cap), lo = min(AMIN, hi);
       int k = std::uniform_int_distribution<int>(lo, hi)(rng);
       S root = start_state(); vector<Mv> prefix(seed.begin(), seed.begin() + k), rest(seed.begin() + k, seed.end());
       for (const Mv& m : prefix) apply_move(root, m.delta, m.q);
-      PREFIX = &prefix;
+      PREFIX = &prefix; ROOTIDX = k;
       static thread_local Policy carried; static thread_local bool hasCarried = false;
       Policy pol; if (CARRY && hasCarried) pol = carried; else if (POLMODE == 1) pol.net = net_init(rng);
-      vector<float> pri; if (POLMODE == 2) { std::lock_guard<std::mutex> lk(EMX); if (!PRIORFILE.empty()) prior_load(); pri = GNET; } PRI = POLMODE == 2 ? pri.data() : nullptr; NEPOCH++;
+      vector<float> pri; int member = -1;
+      if (POLMODE == 2) {
+        std::lock_guard<std::mutex> lk(EMX); pri = GNET;
+        if (PRIORK > 0) {  // Thompson sampling: this restart follows one ensemble member, drawn at random
+          prior_load_all(); vector<int> ok; for (int i = 0; i < PRIORK; i++) if (!GNETS[i].empty()) ok.push_back(i);
+          if (!ok.empty()) { member = ok[rng() % ok.size()]; pri = GNETS[member]; }
+        } else if (!PRIORFILE.empty()) { prior_load(); pri = GNET; }
+      }
+      PRI = POLMODE == 2 ? pri.data() : nullptr; NEPOCH++;
       for (int a = 0; a < SEEDADAPT; a++) adapt(pol, root, rest, ALPHA);
       Result init; init.seq = rest; init.finished = true; { S s = root; for (auto& m : rest) apply_move(s, m.delta, m.q); init.minutes = s.T; init.score = (double)s.T; }
       Policy fin; Result r = nrpa(LEVEL, root, pol, rng, (sok && !NOINIT) ? &init : nullptr, CARRY ? &fin : nullptr);
@@ -638,7 +720,8 @@ int main(int argc, char** argv) {
           if (r.finished) elite_add(r.seq, r.minutes);
           prior_train(rng, NNTRAIN);
           snprintf(pmsg, sizeof pmsg, "    prior: %zu elite tours (best %lld), %lld steps, loss %.3f\n", ELITE.size(), ELITE.empty() ? 0LL : ELITE[0].T, (long long)NN_STEPS, NN_LOSS);
-        } else snprintf(pmsg, sizeof pmsg, "    prior: file loaded %d times\n", PRIOR_LOADS);
+        } else if (PRIORK > 0) snprintf(pmsg, sizeof pmsg, "    prior: member %d of %d (files loaded %d times)\n", member, PRIORK, PRIOR_LOADS);
+        else snprintf(pmsg, sizeof pmsg, "    prior: file loaded %d times\n", PRIOR_LOADS);
       }
       std::lock_guard<std::mutex> lk(mtx);
       printf("[%7.0fs] t%d r%d anchor %d: %s %lld (best %lld; %lld rollouts, oracle %lld/%lld)\n", elapsed(), tid, restart, k,

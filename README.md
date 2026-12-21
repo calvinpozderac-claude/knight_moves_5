@@ -122,7 +122,9 @@ and some later jump no longer has the exact altitude difference it needs. Strict
 
 | Tour | Minutes | How it was found |
 |---|---|---|
-| `data/tours/rules_9497.txt` | **9,497** | Rule-aware AlphaZero tree (`src/mz3.cpp` + `nnastar/azrule.py`, 2026-12-15): 24 strict actions plus 32 free sinks of 1–4 units, every finish checked exactly against both rules. Found inside the tree in its second phase, after one round of deep-search pushes and training. Free sinks at moves 18, 55, 62, 68 and 78, each pinned by a later move |
+| `data/tours/rules_9499.txt` | **9,499** | Expert iteration (2026-12-20, `scripts/nnrpa_awr_run.sh`): `build/snrpa --policy hybrid --prior-k 8 --dvis 1`, with a restart following one member of a bootstrapped ensemble of priors that `tools/nrpa_awr.py` trains on the GPU by advantage-weighted regression. Found 5 minutes into the run. Same dance as 9,497; new climb (moves 18–95). Free sinks at moves 18, 57, 59, 66, 67, 72 and 86 |
+| `data/tours/rules_9498.txt` | 9,498 | NN-NRPA hunt (2026-12-20, `runs/nnrpa_hunt_launch.sh`): hybrid NRPA with a GPU-trained prior, the `--dvis` dance-square prior and the `--tm-window` oracle window. Found after 2 h 20 min. Same dance as 9,497; new climb (moves 18–95) |
+| `data/tours/rules_9497.txt` | 9,497 | Rule-aware AlphaZero tree (`src/mz3.cpp` + `nnastar/azrule.py`, 2026-12-15): 24 strict actions plus 32 free sinks of 1–4 units, every finish checked exactly against both rules. Found inside the tree in its second phase, after one round of deep-search pushes and training. Free sinks at moves 18, 55, 62, 68 and 78, each pinned by a later move |
 | `data/tours/rules_9464.txt` | 9,464 | Rule search driver (`tools/rule_search.py`): whole-tour LNS job (`src/rulelns.cpp`, `--rule gt`) |
 | `data/tours/rules_9463.txt` | 9,463 | Prefix LNS with an exact template-dance oracle that rejects free sinks failing the rules (`src/rplns.cpp`, `--prefix`) from the 9,398 tour: new moves 46–95, same last 87 moves |
 | `data/tours/rules_9399.txt` | 9,399 | Rule search driver, whole-tour LNS job (`--rule ceil`) |
@@ -130,7 +132,8 @@ and some later jump no longer has the exact altitude difference it needs. Strict
 | `data/tours/rules_9393.txt` | 9,393 | Prefix LNS from family 39 (strict 9,328): a new opening joined to the 9,392 dance |
 | `data/tours/rules_9392.txt` | 9,392 | Whole-tour LNS from the strict 9,390 record, 26 minutes in: two 1-unit free sinks (moves 18 and 75) |
 
-**Where it stands (2026-12-19).** None of the searches since then found anything longer than 9,497:
+**Where it stands (2026-12-19).** None of the searches below found anything longer than 9,497. On 2026-12-20 the
+neural-prior NRPA runs found 9,498 and 9,499 (see "Hunt options and expert iteration"):
 - **Driver jobs:** prefix and whole-tour LNS jobs from 187 tour families.
 - **Max-sink pass:** every free sink lengthened as far as the rules allow (`tools/maxsink.py`).
 - **Blind run:** an AlphaZero tree started from scratch, which stalled at 7,970.
@@ -154,6 +157,9 @@ The largest remaining loss is the climb: it visits dance points (a2, d5, f7 twic
 src/eng.h, src/az.cpp      game engine and tree search (self-play, eval, beam, improve)
 src/opening_search.cpp     finds varied openings that can still finish
 src/nrpa.cpp               Nested Rollout Policy Adaptation search
+tools/nrpa_awr.py          expert-iteration trainer: bootstrapped AWR ensemble of snrpa priors on a GPU
+scripts/thermal_gov.py     holds a systemd scope's CPUQuota at a Tctl target
+tools/portfolio.py         restart portfolio: short fresh snrpa/AWR episodes in parallel lanes, records verified on the fly
 src/snrpa.cpp              stabilized GNRPA with a dance-splicing oracle; --rules (gt+ceil), --repair, and
                            --policy nn|hybrid (neural move policy; tools/nrpa_prior.py trains its prior on a GPU)
 src/nnastar.cpp, nnastar/  NN-guided A* search: data generation, value network, search (found 8,002)
@@ -466,6 +472,76 @@ bash scripts/nnrpa_run.sh prod 8     # 8 h hunt for a tour above 9,497: hybrid N
   flagged "ABOVE SEED" in `search.log`. Check it with `python3 tools/rule_check.py`.
 - **Other knobs:** `THREADS`, `POLICY`, `ANCHOR_MIN`/`ANCHOR_MAX` and `THREADS_PER` (bench) are environment
   variables. `tools/nnrpa_score.py` scores any set of logs.
+
+### Hunt options and expert iteration (2026-12-20; found 9,498 and 9,499)
+
+New `snrpa` options (all off by default, so the runs above behave as before):
+- **`--dvis B [--dvis-until M]`:** a GNRPA prior of −B on every policy move before move M (default 90) that lands on a
+  dance square (`--dance-tour FILE[:K]`: squares sat on from move K on). Each such landing spends a visit the dance needs.
+- **`--tm-window W`:** the oracle tries only templates that started within W moves of the rollout's current move number
+  in their donor. Before this, a rollout spent its few tries mostly on dances that could not fit.
+- **`--tm-dedupe`, `--donor-all`, `--gbest-p P`:**
+  - `--tm-dedupe` keeps identical templates once;
+  - `--donor-all` takes templates from every tour in a donor file, not only the first;
+  - `--gbest-p P` sets how often a restart anchors on the best tour so far (previously fixed at 0.7).
+- **`--prior-k K`:** an ensemble prior, files `FILE.0` to `FILE.K-1`. Every restart draws one member at random, which is
+  Thompson sampling over plausible priors. **`--export-v2`** adds each position's full state to the exported rows.
+
+An A/B on deep anchors (moves 20–40 of 9,497 kept, the rest rebuilt; 2 threads each, 12–14 min, two rounds) gave a
+mean restart of 7,764–7,864 for plain hybrid and 8,314–8,767 with each new option (`runs/nnrpa_ab`).
+
+**Expert iteration (`scripts/nnrpa_awr_run.sh`):**
+- **Expert:** NRPA on all 32 hardware threads, split over both CCDs.
+- **Apprentice (`tools/nrpa_awr.py`):** trained on the GPU from every finished restart, good or bad.
+  - It is an ensemble of 8 policy priors with snrpa's architecture, plus value networks that exist only on the GPU.
+  - Policy target: advantage-weighted regression. A move is imitated in proportion to exp((R − V(s)) / β), where R is
+    the minutes of the tour through position s and V is the value network's estimate. Moves that beat the position's
+    expected outcome count most, so easy late anchors that always rebuild the record no longer dominate the data.
+- **Regularization without a fixed holdout:**
+  - each member sees each tour Poisson(1) times (online bagging) and stops early on its out-of-bag loss;
+  - AdamW weight decay, an entropy bonus, and a KL trust region to its previous version;
+  - each round first scores the ensemble on the tours that arrived since the last round, which it has never trained on.
+- **Parity:** a check compares snrpa's loss for the prior with PyTorch's, as before.
+- **Temperature:** `scripts/thermal_gov.py` lowers the scope's CPU quota evenly for all threads when Tctl nears its
+  target, so every core slows equally.
+
+The run found 9,499 five minutes in and then nothing better in 8.5 hours.
+
+### Milking 9,499 and the restart portfolio (2026-12-20/21; nothing above 9,499)
+
+Every method so far made its progress right after a fresh start and then plateaued, so the next step was to exhaust
+the new record and then run many short fresh starts.
+
+**Milking.** The runs above left 141 distinct 9,499 tours, 50 of 9,498 and 181 of 9,497. None of these went above 9,499:
+- the free-sink maximizer on all 372 tours (47 of the 9,498s became 9,499);
+- 16 whole-tour and prefix LNS jobs of 20 minutes;
+- a warm NRPA polish with the trained ensemble;
+- a dance rebuild (anchors 90–150).
+
+**Restart portfolio (`tools/portfolio.py`, `scripts/portfolio_run.sh`).** Two lanes of 16 threads each ran fresh
+40-minute episodes. Each episode drew one idea, got a fresh AWR ensemble where the idea used one, and was seeded with
+the current frontier (every distinct tour within 3 minutes of the record). The orchestrator verified any record at once.
+62 episodes ran over 21 hours and produced 61,679 pool tours. None went above 9,499:
+
+| Ideas | Episodes | Best |
+|---|---|---|
+| Frontier seeds, varied anchors, oracle window, free-sink cap, table/nn/hybrid policies | 22 | 9,499 |
+| Near-record tours whose last 60 moves differ from the record's (no record tours or record-dance templates) | 17 | 9,499 |
+| Family bests only (179 rule1 families that kept their own dance) | 22 | 9,497 |
+| Fresh rule-aware AZ tree as one lane | 1 | stopped after 12 min (thermal, below) |
+
+The record's ending is the wall. Every 9,499 shares at least its last 40 moves with `rules_9499.txt`: the ending found
+on 2026-11-18 plus most of the dance the AZ tree found on 2026-12-15. Tours whose last 17 moves differ reach at most
+9,436.
+
+**Thermal lessons on the 9950X** (1-second traces of Tctl and the busiest processes):
+- **Spikes come from load steps.** Steady load at 2,800–3,200% over 32 threads holds Tctl at 82–85 °C. The 88–95 °C
+  spikes came from sharp quota cuts and from single-threaded helpers running outside the governed slice. Change load
+  smoothly and keep helpers inside the slice.
+- **Split jobs by SMT sibling.** CPU N and N+16 share a core, so split jobs as 0–15 and 16–31. With even/odd splits each
+  job held 8 whole cores; when one job stopped, the other 8 cores boosted hard.
+- **The rule-aware AZ tree runs badly beside a busy lane.** It ran at 7–30k evaluations/s and swung Tctl between 83 and
+  91 °C.
 
 ## Training
 
