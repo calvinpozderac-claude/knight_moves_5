@@ -168,6 +168,8 @@ tools/reroute_zero_wait.py keeps a tour's sitting moves but re-routes its zero-w
 tools/rule_check.py        exact check of the two no-unlimited-wait rules (gt, ceil)
 tools/rule_search.py       driver for rule-aware LNS jobs (src/rulelns.cpp, src/rplns.cpp) with a thermal governor
 tools/tour_anatomy.py      T = 421 + 64F + R - Psi breakdown, dance size and lost dance sits
+tools/floor_scan.py        best tour at each floor depth F over all saved tours
+scripts/azrule_run.sh      rule-aware AZ tree cycle (nnastar.azrule) on the whole machine under the thermal governor
 tools/maxsink.py           lengthens free sinks as far as both rules allow
 src/mz*.cpp, nnastar/az*.py AlphaZero tree search (shared tree; mz3/azrule.py are rule-aware and found 9,497)
 train/az_train.py          training loop (NumPy; or PyTorch with --backend torch)
@@ -542,6 +544,46 @@ on 2026-11-18 plus most of the dance the AZ tree found on 2026-12-15. Tours whos
   job held 8 whole cores; when one job stopped, the other 8 cores boosted hard.
 - **The rule-aware AZ tree runs badly beside a busy lane.** It ran at 7–30k evaluations/s and swung Tctl between 83 and
   91 °C.
+
+### Rule-aware AZ tree alone (azr4, 2026-12-21; nothing above 9,499)
+
+`scripts/azrule_run.sh RUN_DIR HOURS TARGET_C` runs `nnastar.azrule` on the whole machine. It used the azr1 settings
+that found 9,497, plus the per-round exploration ramp, and started from the azr3 network. Its imports were:
+- the 186 family bests;
+- 300 distinct climbs of 9,499;
+- 423 tours of at least 9,000 whose last 30 moves differ from the record's (best 9,493).
+
+Each cycle grew a fresh tree for 20 minutes, ran 12 minutes of rmix LNS from its best tours, then retrained the
+network. The run lasted 6 hours (11 cycles) and found nothing above 9,499:
+- **Speed:** 357–419k evaluations/s, 2.6× azr1.
+- **Finishing:** 54–80% of games finished; the best game in a tree was 9,498 (cycle 3).
+- **LNS rounds:** each round's pool of about 166 tours was topped by 9,499.
+- **Other endings:** of 1,485 distinct tours, those whose last 17 moves differ from the record's reached at most 9,456.
+
+Tctl peaked at 90.1 °C. The LNS rounds are the hot part: 12 processes held 89–90 °C even at the governor's minimum
+quota, so the run dropped to 8. Memory stayed at 15.5 GB.
+
+### Where 9,500 would have to come from
+
+`tools/floor_scan.py` gives the best tour at each floor depth F over all 93,580 distinct tours saved by the rule-aware
+runs (`runs/**/pool*.txt`, `best*.txt`, imports and `data/tours/rules_*.txt`):
+
+| Floor F | Best T | Rise R | Stranded Ψ |
+|---|---|---|---|
+| 178 | 9,341 | 370 | 2,842 |
+| 179 | 9,401 | 372 | 2,848 |
+| 180 | 9,436 | 373 | 2,878 |
+| 181 | 9,465 | 373 | 2,913 |
+| 182 | **9,499** | 377 | 2,947 |
+
+- **Each floor unit nets about 30–35 minutes.** A unit is worth 64, but it strands about 33 more height above the floor.
+- **Within a floor the best tour only creeps up.** 9,497 → 9,499 was 2 more units of rise, with F and Ψ unchanged.
+- **No saved tour reaches F = 183.** If the trend held, it would be worth about 9,530. The old free-wait tours reach
+  F = 185–197, but they break the rules.
+
+So 9,500 needs either one more unit of rise at F = 182, which every recent search has tried, or a first tour at
+F = 183. Every search so far ranks tours by T alone. A floor-first search, ranking by F before T or adding a bonus per
+floor unit, would look for that tour directly. It has not been tried.
 
 ## Training
 
