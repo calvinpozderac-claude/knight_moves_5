@@ -180,10 +180,29 @@ static int RI(int a, int b) { return std::uniform_int_distribution<int>(a, b)(rn
 static int H8NB[16], H8NBN = 0;
 // freesit: soft penalty VPEN minutes per arrival at a square of VSQ at move index (1-based) in [VLO,VHI]
 static long long VPEN = 0; static bool VSQ[64]; static int VLO = 1, VHI = 91;
+// floor-first (2026-12-21): bonus FBONUS minutes per unit of floor descent F (T = 421 + 64F + R - Psi), so a tour that
+// first reaches a deeper floor survives before its stranded height is repaired; --fdump FILE FMIN appends every distinct
+// accepted tour with F >= FMIN
+static long long FBONUS = 0; static FILE* FDUMP = nullptr; static int FDMIN = 1 << 30;
+static int floor_of(const vector<M>& X) {
+  S s = start_state(); int m0 = 1 << 30, m1 = 1 << 30;
+  for (int i = 0; i < 64; i++) m0 = std::min(m0, (int)s.alt[i]);
+  for (auto& m : X) if (!stepM(s, m)) return -1;
+  for (int i = 0; i < 64; i++) m1 = std::min(m1, (int)s.alt[i]);
+  return m0 - m1;
+}
 static long long pen_of(const vector<M>& X) {
-  if (!VPEN) return 0; long long c = 0;
-  for (int k = 0; k < (int)X.size() && k + 1 <= VHI; k++) if (k + 1 >= VLO && VSQ[X[k].q]) c++;
-  return c * VPEN;
+  long long c = 0;
+  if (VPEN) for (int k = 0; k < (int)X.size() && k + 1 <= VHI; k++) if (k + 1 >= VLO && VSQ[X[k].q]) c++;
+  long long p = c * VPEN;
+  if (FBONUS) p -= FBONUS * floor_of(X);
+  return p;
+}
+static void fdump(const vector<M>& X) {
+  if (!FDUMP) return; int F = floor_of(X); if (F < FDMIN) return;
+  static std::unordered_set<string> seen; long long T; string t = fmt_tour(X, &T);
+  if (!seen.insert(t).second) return;
+  fprintf(FDUMP, "%lld F%d\n%s\n", T, F, t.c_str()); fflush(FDUMP);
 }
 
 struct PC { double proxy; vector<M> path; S s; };
@@ -567,6 +586,8 @@ int main(int argc, char** argv) {
     else if (s == "--dump") DUMPF = fopen(argv[++a], "w");  // sfl: accepted tours with free sinks (for validation)
     else if (s == "--dumpmax") DUMPMAX = atoi(argv[++a]);
     else if (s == "--vpen") VPEN = atoll(argv[++a]);
+    else if (s == "--fbonus") FBONUS = atoll(argv[++a]);
+    else if (s == "--fdump") { FDUMP = fopen(argv[++a], "a"); FDMIN = atoi(argv[++a]); }
     else if (s == "--vsq") { string l = argv[++a]; for (size_t k = 0; k + 1 < l.size(); k += 3) VSQ[(l[k]-'a')+8*(l[k+1]-'1')] = true; }
     else if (s == "--vrange") { VLO = atoi(argv[++a]); VHI = atoi(argv[++a]); }
     else if (s == "--blockp") BLOCKP = atof(argv[++a]);
@@ -850,7 +871,7 @@ int main(int argc, char** argv) {
         long long dT = (SR.bestT - pen_of(SR.best)) - (cur.T - pen_of(cur.X)); acc++; stat_cnt[9]++; if (dT > 0) stat_gain[9] += dT;
         cur = {SR.bestT, SR.best}; mark_keys(cur.X); st = states_of(cur.X); dump_cur(cur.X);
         if (cur.T > gbest.T) { gbest = cur; impr++; lastImpr = el(); lastImprIt = it; save(gbest, "op 9 reroute"); }
-        { long long cA = cur.T - pen_of(cur.X); if (cA > gbA) { gbA = cA; adjsave(cur); } if (cA >= gbA - 30) add_elite(cur); }
+        { long long cA = cur.T - pen_of(cur.X); fdump(cur.X); if (cA > gbA) { gbA = cA; adjsave(cur); } if (cA >= gbA - 30) add_elite(cur); }
       }
       continue;
     }
@@ -879,7 +900,7 @@ int main(int argc, char** argv) {
         acc++; stat_cnt[op]++; if (dT > 0) stat_gain[op] += dT;
         cur = {SR.bestT, SR.best}; mark_keys(cur.X); st = states_of(cur.X); dump_cur(cur.X);
         if (cur.T > gbest.T) { gbest = cur; impr++; lastImpr = el(); lastImprIt = it; char w[64]; snprintf(w, 64, "op 7 a %d c %d d %d b %d", a, c, d, b); save(gbest, w); }
-        { long long cA = cur.T - pen_of(cur.X); if (cA > gbA) { gbA = cA; adjsave(cur); } if (cA >= gbA - 30) add_elite(cur); }
+        { long long cA = cur.T - pen_of(cur.X); fdump(cur.X); if (cA > gbA) { gbA = cA; adjsave(cur); } if (cA >= gbA - 30) add_elite(cur); }
       }
       continue;
     }
@@ -934,7 +955,7 @@ int main(int argc, char** argv) {
         acc++; stat_cnt[op]++; if (dT > 0) stat_gain[op] += dT;
         cur = {SR.bestT, SR.best}; mark_keys(cur.X); st = states_of(cur.X); dump_cur(cur.X);
         if (cur.T > gbest.T) { gbest = cur; impr++; lastImpr = el(); lastImprIt = it; char w[64]; snprintf(w, 64, "op %d a %d len %d", op, a, len); save(gbest, w); }
-        { long long cA = cur.T - pen_of(cur.X); if (cA > gbA) { gbA = cA; adjsave(cur); } if (cA >= gbA - 30) add_elite(cur); }
+        { long long cA = cur.T - pen_of(cur.X); fdump(cur.X); if (cA > gbA) { gbA = cA; adjsave(cur); } if (cA >= gbA - 30) add_elite(cur); }
       }
       continue;
     }
@@ -967,7 +988,7 @@ int main(int argc, char** argv) {
       if (dT > 0) stat_gain[op] += dT;
       cur = {SR.bestT, SR.best}; mark_keys(cur.X); st = states_of(cur.X); dump_cur(cur.X);
       if (cur.T > gbest.T) { gbest = cur; impr++; lastImpr = el(); lastImprIt = it; char w[64]; snprintf(w, 64, "op %d i %d D %d", op, i, SR.D); save(gbest, w); }
-      { long long cA = cur.T - pen_of(cur.X); if (cA > gbA) { gbA = cA; adjsave(cur); } if (cA >= gbA - 30) add_elite(cur); }
+      { long long cA = cur.T - pen_of(cur.X); fdump(cur.X); if (cA > gbA) { gbA = cA; adjsave(cur); } if (cA >= gbA - 30) add_elite(cur); }
     }
     if (it % 2000 == 0) {
       printf("[%.0fs] it %lld acc %lld cur %lld best %lld temp %.1f elite %zu gains %lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld acc %lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld\n", el(), it, acc, cur.T, gbest.T, temp,

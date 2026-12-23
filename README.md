@@ -122,7 +122,8 @@ and some later jump no longer has the exact altitude difference it needs. Strict
 
 | Tour | Minutes | How it was found |
 |---|---|---|
-| `data/tours/rules_9499.txt` | **9,499** | Expert iteration (2026-12-20, `scripts/nnrpa_awr_run.sh`): `build/snrpa --policy hybrid --prior-k 8 --dvis 1`, with a restart following one member of a bootstrapped ensemble of priors that `tools/nrpa_awr.py` trains on the GPU by advantage-weighted regression. Found 5 minutes into the run. Same dance as 9,497; new climb (moves 18–95). Free sinks at moves 18, 57, 59, 66, 67, 72 and 86 |
+| `data/tours/rules_9580.txt` | **9,580** | Found by Gemini (pushed as commit `d5e04d6`, 2026-12-22): a corridor-pruned beam search over climbs (`src/c8d8_hunter.cpp`) aiming at a dance start where c8 is in group B and d8 in group A, so the top row is a checkerboard. That removes two of the three two-square jumps that each cost a floor unit: F = 184, R = 384, Ψ = 3,001. Checked here with `tools/rule_check.py` (gt and ceil OK). Also 9,511, 9,513 and 9,578 from the same search |
+| `data/tours/rules_9499.txt` | 9,499 | Expert iteration (2026-12-20, `scripts/nnrpa_awr_run.sh`): `build/snrpa --policy hybrid --prior-k 8 --dvis 1`, with a restart following one member of a bootstrapped ensemble of priors that `tools/nrpa_awr.py` trains on the GPU by advantage-weighted regression. Found 5 minutes into the run. Same dance as 9,497; new climb (moves 18–95). Free sinks at moves 18, 57, 59, 66, 67, 72 and 86 |
 | `data/tours/rules_9498.txt` | 9,498 | NN-NRPA hunt (2026-12-20, `runs/nnrpa_hunt_launch.sh`): hybrid NRPA with a GPU-trained prior, the `--dvis` dance-square prior and the `--tm-window` oracle window. Found after 2 h 20 min. Same dance as 9,497; new climb (moves 18–95) |
 | `data/tours/rules_9497.txt` | 9,497 | Rule-aware AlphaZero tree (`src/mz3.cpp` + `nnastar/azrule.py`, 2026-12-15): 24 strict actions plus 32 free sinks of 1–4 units, every finish checked exactly against both rules. Found inside the tree in its second phase, after one round of deep-search pushes and training. Free sinks at moves 18, 55, 62, 68 and 78, each pinned by a later move |
 | `data/tours/rules_9464.txt` | 9,464 | Rule search driver (`tools/rule_search.py`): whole-tour LNS job (`src/rulelns.cpp`, `--rule gt`) |
@@ -169,6 +170,7 @@ tools/rule_check.py        exact check of the two no-unlimited-wait rules (gt, c
 tools/rule_search.py       driver for rule-aware LNS jobs (src/rulelns.cpp, src/rplns.cpp) with a thermal governor
 tools/tour_anatomy.py      T = 421 + 64F + R - Psi breakdown, dance size and lost dance sits
 tools/floor_scan.py        best tour at each floor depth F over all saved tours
+tools/floor_search.py      floor-bonus / prefix LNS driver (rulelns --fbonus, rplns templates), records checked exactly
 scripts/azrule_run.sh      rule-aware AZ tree cycle (nnastar.azrule) on the whole machine under the thermal governor
 tools/maxsink.py           lengthens free sinks as far as both rules allow
 src/mz*.cpp, nnastar/az*.py AlphaZero tree search (shared tree; mz3/azrule.py are rule-aware and found 9,497)
@@ -584,6 +586,30 @@ runs (`runs/**/pool*.txt`, `best*.txt`, imports and `data/tours/rules_*.txt`):
 So 9,500 needs either one more unit of rise at F = 182, which every recent search has tried, or a first tour at
 F = 183. Every search so far ranks tours by T alone. A floor-first search, ranking by F before T or adding a bonus per
 floor unit, would look for that tour directly. It has not been tried.
+
+### Floor-first search and the 9,580 record (2026-12-21/22)
+
+**Floor bonus (our attempt).** `src/rulelns.cpp --fbonus B` scores tours by T + B·F; with the bonus off it reproduces the
+old binary move for move. `--fdump FILE FMIN` keeps every accepted tour with F ≥ FMIN. `tools/floor_search.py` (launched by
+`scripts/floor_run.sh`) runs these jobs and checks any new record exactly. Each job is pinned to its own CPU, alternating
+CCDs; slots count every LNS process, and `RUN/STOP` ends a run cleanly. 37 jobs with B = 40–250 found **no tour at F = 183**.
+Penalising the climb's visits to f7, f8 and g8 (`--vpen`) never freed one: every square next to h8 already has 3
+arrivals. The climb lifts f7, f8 and g8 to h8's height through their opposites (c2, c1, b1) and sits on them to drag h8
+down from 17.
+
+**9,580 (Gemini).** The floor unit was lost elsewhere: in the 9,499 dance the jumps b8 → d8, c8 → e8 and f8 → h8 are
+two-square jumps, each needing a 3-unit sit (floor −1 instead of −2). Gemini's climb leaves c8 in group B and d8 in group A, so
+the dance steps b8 → c8 → d8 → e8 one square at a time, and only the final f8 → h8 sit is short: F = 184.
+
+**Polishing 9,580 (nothing higher).** `runs/gem1`, 12.5 h: 366 jobs, half prefix LNS (`build/rplns`) against the new dance
+as a template, half whole-tour LNS, seeded from 9,511–9,580 plus every tour within 5 of the record. `tools/maxsink.py` found
+no gain either. What remains:
+- The dance has 87 sits; every pair of squares gets its full 6 sits except (d6, d5), which gets 5. The one hop (e4) is not
+  a dance square.
+- A single checkerboard over the whole left side (no parity shift between rows 6 and 7) would give at most about +20, and
+  only if the climb also skipped d5.
+- The corner around h8 is saturated (g7, h7, h6 and g6 3 visits each; f7, f8 and g8 spent on lowering h8). Each corner
+  visit freed would be worth about +68, but no rerouting was found.
 
 ## Training
 
