@@ -6,10 +6,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 MEM=20G; if [ "${1:-}" = "--mem" ]; then MEM=$2; shift 2; fi
 mkdir -p runs/gov
+# 12 of the 16 cores (24 threads), six on each chiplet of the 9950X: never more than 75 % of the machine, and an even heat load.
+# With all threads on one chiplet its sensor (Tccd) reached 92 C while Tctl still read 84.
+CPUS=${KM5_CPUS:-0-5,8-13,16-21,24-29}; [ "$(nproc --all)" -ge 32 ] || CPUS=0-$(($(nproc --all) - 1))
 systemctl --user start km5.slice
 if ! systemctl --user -q is-active km5-gov.service; then
   systemctl --user reset-failed km5-gov.service 2>/dev/null || true
   systemd-run --user -q --unit=km5-gov --working-directory="$PWD" "$PWD/.venv/bin/python" scripts/thermal_gov.py --unit km5.slice \
     --target 84 --min 400 --max 1600 --start 600 --step 100 --period 5 --control runs/gov/gov.json --log runs/gov/gov.log
 fi
-exec systemd-run --user -q --scope --expand-environment=no --slice=km5.slice -p MemoryMax="$MEM" -p MemorySwapMax=0 nice -n 5 "$@"
+exec systemd-run --user -q --scope --expand-environment=no --slice=km5.slice -p MemoryMax="$MEM" -p MemorySwapMax=0 nice -n 5 taskset -c "$CPUS" "$@"

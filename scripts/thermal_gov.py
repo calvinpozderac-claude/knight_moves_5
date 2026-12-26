@@ -79,7 +79,7 @@ def main():
                     continue
             except (OSError, ValueError):
                 pass
-        T = temps(d); t = T.get(1, 0)
+        T = temps(d); t = max(T.get(1, 0), T.get(3, 0) - 4, T.get(4, 0) - 4)  # a chiplet can be hotter than the smoothed Tctl
         q = quota
         if t > a.target + 1:
             q = max(a.min, quota - a.step * (1 + int((t - a.target - 1) // 2)))

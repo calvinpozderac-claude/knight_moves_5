@@ -1,7 +1,7 @@
 // bigbeam: one very wide beam for the merge instead of many small ones, with the same two networks and the look ahead.
 //
 //   ./build/bigbeam OUT.tsv --run DIR --families LIST [--start FILE|root] [--cut N] [--width 1000000] [--keep 3] [--shape 30]
-//        [--last 60] [--noise 0] [--walks 60000] [--threads 24] [--least 9900] [--seed 1] [--through 1]
+//        [--last 60] [--noise 0] [--walks 60000] [--threads 24] [--least 9900] [--seed 1] [--through 1] [--relaxed 10400]
 //
 // DIR has net.bin, merge1.bin and merge2.bin of a boards run. LIST: families like 3f3f0f0f0f0f0300:f8,... or @N for the N best ones
 // in DIR/archive.tsv. FILE: lines (openings, or tsv rows) of which the first N moves are used. Every board that the beam meets gets a
@@ -31,6 +31,8 @@ int main(int argc, char** argv) {
   float merit = 1e9;  // boards with so many minutes (less 19.5 for every jump after the 47th) are compared with all families
   int deepest = 9, openDepth = 3, openTotal = 4;
   int levels = 0;   // 1: a line per jump
+  float relaxed = 0;  // boards that would be worth so much with one more visit on every square off the dance go to OUT.relaxed.tsv,
+                      // one line for all with the same heights; lab/reroute.cpp then looks for ways that leave the right visits
   int byLook = 0;   // 1: rank by minutes + look ahead only, for positions the second network was not trained for
   int through = 0;  // 1: boards are not the end, the beam goes on from them with all real moves
   int cut = 999, keep = 3, shape = 30, last = 60, walks = 60000, threads = 24, breaks = 0, collectFrom = 38;
@@ -53,6 +55,7 @@ int main(int argc, char** argv) {
     else if (a == "--threads") threads = stoi(v);
     else if (a == "--least") least = stof(v);
     else if (a == "--breaks") breaks = stoi(v);
+    else if (a == "--relaxed") relaxed = stof(v);
     else if (a == "--levels") levels = stoi(v);
     else if (a == "--by-look") byLook = stoi(v);
     else if (a == "--through") through = stoi(v);
@@ -119,7 +122,7 @@ int main(int argc, char** argv) {
     }
   }
   printf("%zu families, %zu start lines, width %zu\n", families.size(), start.size(), width);
-  vector<Line> lines;  // the best of all beams
+  vector<Line> lines, loose;  // the best of all beams; those of `relaxed`
   unordered_set<u64> judged;
   float top = 0;
   const double t00 = seconds();
@@ -162,7 +165,8 @@ int main(int argc, char** argv) {
       return b;
     };
     float best = 0;
-    long boardsMet = 0, walksDone = 0, allCompared = 0;
+    long boardsMet = 0, walksDone = 0, allCompared = 0, shapes = 0;
+    unordered_set<u64> metShapes;
     int bestJump = 0, atLeast = 0;
     for (int j = jmin; j <= last && j < 109; j++) {
       auto chance = [&](const Cand& x) {
@@ -306,6 +310,27 @@ int main(int argc, char** argv) {
       for (auto& x : found) bs.insert(bs.end(), x.begin(), x.end());
       boardsMet += bs.size(), allCompared += compared;
       sort(bs.begin(), bs.end());
+      if (relaxed > 0) {
+        vector<int> id;
+        for (auto& x : bs)
+          if (x.family == family && metShapes.insert(hashHeights(cur[x.second].z) ^ ZP[cur[x.second].pos]).second) id.push_back(x.second);
+        shapes += id.size();
+        vector<unique_ptr<Walk>> wk(threads);
+        for (auto& w : wk) w = make_unique<Walk>(), w->net = &wn;
+        vector<vector<Line>> more(threads);
+        par(threads, id.size(), 8, [&](int t, size_t a, size_t b) {
+          for (size_t i = a; i < b; i++) {
+            const State& s = cur[id[i]];
+            Board x;
+            readBoard(s, x);
+            for (int q = 1; q < 63; q++)
+              if (!(dance >> q & 1) && !(x.out >> q & 1)) x.visits[q] = min(3, x.visits[q] + 1), x.missing[q] = max(0, x.missing[q] - 1);
+            const float v = predict(*wk[t], F, s, x, family, 25);
+            if (v >= relaxed) more[t].push_back({v, family, movesOf(j, id[i])});
+          }
+        });
+        for (auto& x : more) loose.insert(loose.end(), x.begin(), x.end());
+      }
       if ((int)bs.size() > walks) bs.resize(walks);
       walksDone += bs.size();
       vector<unique_ptr<Walk>> wk(threads);
@@ -375,6 +400,12 @@ int main(int argc, char** argv) {
           lines.push_back(x), atLeast++;
           if (x.value > best) best = x.value, bestJump = j;
         }
+    }
+    if (relaxed > 0) {
+      sort(loose.begin(), loose.end(), [](const Line& x, const Line& y) { return x.value > y.value; });
+      ofstream f(out + ".relaxed.tsv");
+      for (auto& x : loose) f << (int)x.value << '\t' << Families::name(F.list[x.family]) << '\t' << nm(F.list[x.family].last) << '\t' << movesText(x.moves) << '\n';
+      printf("  %ld different heights, %zu lines worth %.0f with one more visit everywhere, best %.0f\n", shapes, loose.size(), relaxed, loose.empty() ? 0 : loose[0].value);
     }
     printf("%5.1f min  %s %s: best %.0f (board at jump %d), %d lines, %ld boards met, %ld with all families, %ld walks, %.0f s\n", (seconds() - t00) / 60, Families::name(fam).c_str(), nm(fam.last).c_str(), best, bestJump, atLeast, boardsMet, allCompared, walksDone, seconds() - t0);
     fflush(stdout);
