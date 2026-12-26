@@ -29,8 +29,8 @@ except the exhaustive search of Theorem 4, which prunes only by Lean-proved lemm
 - **Strict tours** (every wait pinned by its own jump, like all the records): T ≤ 15,606⅚ minutes
   (`KM5.strict_bound3`), and T ≤ 67·M + 2,943⅚ for a tour of M moves. The proof charges every
   knocked-out opposite point either for the depth it never reaches or for the climb that rescues it.
-  The earlier bound, 24,329, is `KM5.strict_bound`. The 9,390 record is the best known
-  (`KM5.Cert.R9390.valid`, `lean/KnightMoves5/Certs/R9390.lean`: `Valid tour`, `time tour = 9390`), and its
+  The earlier bound, 24,329, is `KM5.strict_bound`. The best known strict tour has 9,559 minutes
+  (`data/tours/record_9559.txt`); the longest one certified in Lean is 9,390 (`KM5.Cert.R9390.valid`, `lean/KnightMoves5/Certs/R9390.lean`: `Valid tour`, `time tour = 9390`), and its
   last 21 moves are optimal (`subagents/exact/sweep9390_nobound.log`). The exact optimum is open.
 - **Theorem 4 (computer-assisted): strict tours last at most 15,114 minutes.** Theorem 3 holds
   from any partial tour (`KM5.strict_prefix_bound`), and a prefix that ends in a pit cannot be
@@ -47,7 +47,8 @@ except the exhaustive search of Theorem 4, which prunes only by Lean-proved lemm
 
 | Tour | Minutes | How it was found |
 |---|---|---|
-| `data/tours/record_9390.txt` | **9,390** | Prefix-search polisher on a family search run (2026-12-01, `tools/pfx_polish.py` watching `runs/fam4`): a new 9,283 tour from family search v4 got 12 minutes of the prefix search, scored against both its own dance and the 9,330 dance. It found a new climb and merge (prefix 1,075 vs 1,050) that joins the 9,330 dance, whose last 86 moves are unchanged |
+| `data/tours/record_9559.txt` | **9,559** | A second Claude session in the cloud (2026-12-24, `aimlns improve --strict 1`, half an hour on two slow cores): the improvement loop of the `aimlns/` package with free sinks forbidden. 175 moves, F = 185, R = 361, Ψ = 3,063. Checked here with `tools/rule_check.py`, `tools/check_tour.py` and `aimlns/tools/check.py` |
+| `data/tours/record_9390.txt` | 9,390 | Prefix-search polisher on a family search run (2026-12-01, `tools/pfx_polish.py` watching `runs/fam4`): a new 9,283 tour from family search v4 got 12 minutes of the prefix search, scored against both its own dance and the 9,330 dance. It found a new climb and merge (prefix 1,075 vs 1,050) that joins the 9,330 dance, whose last 86 moves are unchanged |
 | `data/tours/record_9330.txt` | 9,330 | Plain strict LNS (`subagents/families/bin/lns.cpp`, `--free 0`) from the 9,329 tour, destroy-and-repair focused on moves 60–130, donors the eight best tours. It took 29 minutes (132,000 iterations, seed 2102). The tour has 181 moves and differs from 9,329 from move 4 on. It is strict, `tools/check_tour.py` accepts it, and Lean checks it (`lean/KnightMoves5/Certs/R9330.lean`: `Valid tour`, `time tour = 9330`) |
 | `data/tours/record_9330b.txt` | 9,330 | A second 9,330 tour (183 moves, departs from the record at move 92): NRPA level 4 with fresh weights after the record's first 91 moves |
 | `data/tours/record_9330c.txt` | 9,330 | Prefix search with an exact dance oracle (2026-12-01): LNS changes only the climb and merge, and every prefix is scored by replaying a record's dance move by move from where the merge ends (extra back-and-forth sits where visits allow, skipped ones where they don't), so each score is a real tour. Started from a 181-move tour that tied 9,329; the merge gained one unit of rise and the 9,329 dance is unchanged |
@@ -119,10 +120,20 @@ As worded, the necessity rule allows a wait that can be lengthened without limit
 A wait before a jump to a level point (a "free sink") is allowed when a later move pins it: lengthen it
 and some later jump no longer has the exact altitude difference it needs. Strict tours pass both rules.
 `tools/rule_check.py` checks both exactly, in fractions (`-v` lists every sink as pinned, capped or free).
+Since 2026-12-24 only **gt** is required; every record below passes both anyway.
 
 | Tour | Minutes | How it was found |
 |---|---|---|
-| `data/tours/rules_9580.txt` | **9,580** | Found by Gemini (pushed as commit `d5e04d6`, 2026-12-22): a corridor-pruned beam search over climbs (`src/c8d8_hunter.cpp`) aiming at a dance start where c8 is in group B and d8 in group A, so the top row is a checkerboard. That removes two of the three two-square jumps that each cost a floor unit: F = 184, R = 384, Ψ = 3,001. Checked here with `tools/rule_check.py` (gt and ceil OK). Also 9,511, 9,513 and 9,578 from the same search |
+| `data/tours/rules_10283.txt` | **10,283** | A second Claude session in the cloud (2026-12-25, `aimlns boards`, two slow cores; see "Boards and walks"): F = 196, R = 364, Ψ = 3,046; 186 moves, 13 free sinks. Same 30 dance squares as 10,096, but the dance starts in the a2 corner |
+| `data/tours/rules_10096.txt` | 10,096 | Evolution of gathering paths with exact scoring (2026-12-25/26, see "Exact merge and dance search"): F = 193, R = 355, Ψ = 3,032; 184 moves |
+| `data/tours/rules_10085.txt`, `rules_10086.txt` | 10,085, 10,086 | Exact dance solver (`src/dance.cpp`) on merges the beams had finished 4 minutes shorter; then the same dance square may swap the groups twice |
+| `data/tours/rules_10076.txt`, `rules_10077.txt`, `rules_10081.txt` | 10,076 – 10,081 | Learned-value beams trained on the c3/d3 dance set, then a wide exact merge search (`src/mitm2.cpp`) |
+| `data/tours/rules_10031.txt`, `rules_10032.txt` | 10,031, 10,032 | First tours that dance on c3 and d3 instead of f6 and e6 |
+| `data/tours/rules_10011.txt` | 10,011 | Learned-value beam search (2026-12-24, see that section): the first tour above 10,000. A new 25-move climb (one move shorter than 9,902's), F = 192, R = 353, Ψ = 3,051 |
+| `data/tours/rules_10002.txt`, `rules_9774.txt` ... `rules_9962.txt` | 9,774 – 10,002 | The cloud session's older improvement loop (2026-12-23/24, `aimlns improve`): 9,774, 9,855, 9,874, 9,935, 9,936, 9,962, 10,002 |
+| `data/tours/rules_9966.txt` ... `rules_9998.txt` | 9,966 – 9,998 | Same search, 23-move climb (2026-12-24): 9,966, 9,974, 9,993, 9,997, 9,998 |
+| `data/tours/rules_9902.txt` | 9,902 | Given by the user on 2026-12-24. Its merge sits one unit at a time on two groups 1–2 apart, and every knocked-out opposite point rejoins the other group, so nothing is stranded: 183 of 190 visits used, F = 189 |
+| `data/tours/rules_9580.txt` | 9,580 | Found by Gemini (pushed as commit `d5e04d6`, 2026-12-22): a corridor-pruned beam search over climbs (`src/c8d8_hunter.cpp`) aiming at a dance start where c8 is in group B and d8 in group A, so the top row is a checkerboard. That removes two of the three two-square jumps that each cost a floor unit: F = 184, R = 384, Ψ = 3,001. Checked here with `tools/rule_check.py` (gt and ceil OK). Also 9,511, 9,513 and 9,578 from the same search |
 | `data/tours/rules_9499.txt` | 9,499 | Expert iteration (2026-12-20, `scripts/nnrpa_awr_run.sh`): `build/snrpa --policy hybrid --prior-k 8 --dvis 1`, with a restart following one member of a bootstrapped ensemble of priors that `tools/nrpa_awr.py` trains on the GPU by advantage-weighted regression. Found 5 minutes into the run. Same dance as 9,497; new climb (moves 18–95). Free sinks at moves 18, 57, 59, 66, 67, 72 and 86 |
 | `data/tours/rules_9498.txt` | 9,498 | NN-NRPA hunt (2026-12-20, `runs/nnrpa_hunt_launch.sh`): hybrid NRPA with a GPU-trained prior, the `--dvis` dance-square prior and the `--tm-window` oracle window. Found after 2 h 20 min. Same dance as 9,497; new climb (moves 18–95) |
 | `data/tours/rules_9497.txt` | 9,497 | Rule-aware AlphaZero tree (`src/mz3.cpp` + `nnastar/azrule.py`, 2026-12-15): 24 strict actions plus 32 free sinks of 1–4 units, every finish checked exactly against both rules. Found inside the tree in its second phase, after one round of deep-search pushes and training. Free sinks at moves 18, 55, 62, 68 and 78, each pinned by a later move |
@@ -171,6 +182,19 @@ tools/rule_search.py       driver for rule-aware LNS jobs (src/rulelns.cpp, src/
 tools/tour_anatomy.py      T = 421 + 64F + R - Psi breakdown, dance size and lost dance sits
 tools/floor_scan.py        best tour at each floor depth F over all saved tours
 tools/floor_search.py      floor-bonus / prefix LNS driver (rulelns --fbonus, rplns templates), records checked exactly
+src/vbeam.cpp, src/rule.h  beam search with a learned value (found 9,966 to 10,011 and 10,031, 10,076); exact gt check in C++
+src/mitm2.cpp              exact merge search: gathered board -> best merges (meet in the middle), and with --real the best finished tour
+src/dance.h, src/dance.cpp best dance for a finished merge (used by mitm2 --real; build/dance finishes a file of merges)
+src/gwin.cpp, tools/gwin_loop.py    evolution of gathering paths, scored by the exact search (found 10,096); gwin_islands.py
+                           evolves every trunk on its own; data/dance_sets/*.txt hold the settings of the dance sets (--type file:..)
+tools/cluster_scan.py      scores libraries of gathered boards in clusters, also by height split (--strat, --only)
+tools/gather_loop.py, gather_loop2.py    learning loops for the gathering phase (beams, exact scores as labels)
+aimlns/                    the cloud session's program (found 10,283 and the strict 9,559): boards.cpp = learned beam for the first 50 moves,
+                           walk.h = fast solver for the one-unit sits, families.h = all dance paths; see aimlns/HANDOFF.md
+src/climb.cpp              search for cheap climbs with a price per visit; src/dance_prices.cpp, dance_pairs.cpp price visits for the dance
+tools/vtrain2.py           GPU trainer of vbeam: a residual teacher and the small network used inside the beams (tools/vtrain.py)
+tools/vb_sched.py          runs it on one climb family after another; tools/vb_record.py verifies and saves records
+scripts/vb_run.sh          starts beams + trainer; scripts/in_slice.sh puts every job under one thermal limit
 scripts/azrule_run.sh      rule-aware AZ tree cycle (nnastar.azrule) on the whole machine under the thermal governor
 tools/maxsink.py           lengthens free sinks as far as both rules allow
 src/mz*.cpp, nnastar/az*.py AlphaZero tree search (shared tree; mz3/azrule.py are rule-aware and found 9,497)
@@ -610,6 +634,114 @@ no gain either. What remains:
   only if the climb also skipped d5.
 - The corner around h8 is saturated (g7, h7, h6 and g6 3 visits each; f7, f8 and g8 spent on lowering h8). Each corner
   visit freed would be worth about +68, but no rerouting was found.
+
+### Learned-value beam search: 9,902 to 10,011 (2026-12-24)
+
+`src/vbeam.cpp` is a beam search with one layer per move, so all states in a layer have spent the same number of visits.
+Each layer keeps its best states per bucket (points stranded above the two groups; in the merge also the number of useful
+merge sits left).
+
+**Value of a state** = an analytic estimate + a network's correction:
+- **Analytic:** minutes so far, height still to come off, an ideal two-group dance on the visits left (limited by a
+  matching between neighbouring dance squares), and the visits left on the opposite squares. A 1-unit merge sit moves the
+  opposite square to the other group, so a dance square in the wrong group needs an odd number of such sits. All of it is
+  bitboard arithmetic.
+- **Network:** per-square and opposite-pair embeddings, one small network evaluated on the CPU (about 1 µs per state in all).
+  `tools/vtrain2.py` trains it on the GPU while the beams run. Targets are the beams' own results, backed up through each
+  beam's tree. A residual network that also sees the board turned by 180° learns them first and teaches the small one.
+
+**What mattered:**
+- **Blending the two values.** Ranked by the network alone, every family of tours stopped at a value the network kept
+  confirming to itself: it expected little from the merge, started the dance early, and learned that the merge gives little.
+  Beams 30 times wider changed nothing. Ranking the merge by analytic + β × network, with β drawn from 0 to 1 for every
+  beam, took one family from 9,629 to 9,998 and another from 9,630 to 10,011.
+- **New climbs.** 9,902 looks optimal for its own climb: beams from any of its moves from the 10th on return 9,902. A
+  generator (`--climb-gen`) lists climbs by the price of the visits they spend; the records use climbs of 25 and 23 moves
+  instead of 26.
+- **One family at a time.** `tools/vb_sched.py` gives each climb family its own run and goes back to those that improve.
+
+```
+TRAINER=tools/vtrain2.py bash scripts/vb_run.sh runs/x 15 "--pool data/tours/rules_10011.txt --W 150 --Wtot 9000 \
+    --k0 26 110 --noise 20 --distc 30 --dmax 12"          # 15 beam workers + the trainer; stop: touch runs/x/STOP
+printf 'beta 0\nbetaw 1.2\njit 1\n' > runs/x/ctl.txt       # live settings: a random blend for every beam
+python3 tools/vb_record.py runs/x                         # exact check, saves a new record to data/tours/
+```
+
+### Exact merge and dance search: 10,011 to 10,096 (2026-12-25/26)
+
+A record tour has four phases: the **climb** (24 moves, up to height 17 beside h8), the **gathering** (to about move 48, until all
+live squares stand on two levels), the **merge** (to about move 95: one-unit sits that sort the squares into a checkerboard) and
+the **dance** (four-unit sits on 30 squares). The last two are now solved almost exactly, so a gathered board can be judged by its
+best finished tour in 5 to 20 seconds on one thread.
+
+- **Merge** (`src/mitm2.cpp`): a board is a 64-bit group mask, two bits of visits per square, the knight's square and the distance
+  of the two levels. Layers of up to 40 million states run forward from the gathered board and backward from the finished
+  checkerboards and are joined where they agree. Every joined merge is replayed with the real rules.
+- **Dance** (`src/dance.h`): a beam over walks on the dance squares, ranked by minutes so far plus the ideal rest. It finds in
+  0.1 s what the learned beams missed by 4 to 16 minutes.
+- **Clusters** (`--clusters`): boards with the same groups and the same used dance visits share one search, so about 30 boards
+  cost as much as one. Larger clusters lose the best results.
+
+**What brought records**
+1. *Another dance set.* Of each opposite pair one square dances. Six central pairs are open; 17 of the 64 choices have a perfect
+   route through all 30 squares that ends beside h8. Dancing on c3 and d3 instead of f6 and e6 led from 10,011 to 10,081.
+2. *Colour balance.* The dance alternates between light and dark squares, so surplus visits on one colour are lost. f8 (dark) is
+   needed for the climb, which the early group swaps on light squares have to make up for.
+3. *The exact dance solver*: 10,085; *repeated swaps on one square*: 10,086.
+4. *Evolution of gathering paths* (`tools/gwin_loop.py`): change a window of a good path, or cross two paths, follow the old
+   squares afterwards with adjusted waits, score the new boards exactly, repeat. The beams before could only regrow everything
+   after a cut. This gave 10,096.
+5. *Trunks as islands* (`tools/gwin_islands.py`): all records from 10,076 on shared nearly the same squares for moves 25-38, simply because
+   only that line had been optimised. Left to evolve on their own, other lines rose from 9,850 - 9,960 to 10,019 - 10,096 in a few
+   rounds. Two independent lines end at exactly 10,096.
+
+**What the exact scores say**
+- *Prices.* On the record boards no extra visit on any ordinary square is worth anything; only f8 is (+120 to +136 minutes).
+  Losing one costs 0 to 5 minutes on about half of the ordinary squares (60 to 130 on others), 0 to 24 on e8, d7, c8 and f7,
+  and 136 or more on the dark dance squares.
+- *Climbs.* `src/climb.cpp` finds no climb that avoids f8 and uses no dance square except e8, f7, d7 and c8 (up to 36 moves,
+  1.5 million states per move). The cheapest climbs have 23 moves, the records use 24.
+- *Height splits.* In all good boards the two groups are a split by starting height: 10, 7, 6 and 5 (and 12) in one group, the rest
+  in the other. More than 95 % of all generated boards use three such splits. Beams aimed at 250 other splits gave at best 9,881
+  (8/9/11/13); most are 300 minutes behind, but they had far less search time than the known ones.
+- *Dance sets.* After the same treatment: c3 d3 (set 3) 10,096; c3 e6 (set 1) 10,092; f6 e6 (set 0, the older records) 10,024;
+  c3 e6 e5 (set 5) 9,888. Set 4 and the others only had a first scan.
+- *The ceiling at 10,096 was one of the search, not of the puzzle.* Two dance sets and several openings stopped at almost the same
+  value, and it looked like a maximum. The 10,283 tour uses the same 30 dance squares. Two limits built into the merge search hid it:
+  the dance could only start on c3, d3 or d4 (10,283 starts on a2), and the two groups could only swap roles while the knight sits
+  on a dance square (10,283 swaps on f3 and then fetches the stranded c6). The next section has the search that found it.
+
+```
+for x in "merge mitm2" "gwin gwin" "dance dance" "climb climb"; do set -- $x; g++ -O3 -march=native -std=c++17 -pthread -o build/$1 src/$2.cpp; done
+python3 tools/seed_set.py data/dance_sets/D.txt runs/s 300 '--swaps "c3 d3 d4 d5" --xrep "c3 d3 d4 d5" --xcap 2 --ends "c3 d3 d4"' data/boards_D.npz
+python3 tools/gwin_islands.py runs/i 3 --resume runs/s/data.npz              # every trunk on its own
+python3 tools/gwin_loop.py runs/x 3 --resume runs/i/data.npz                 # then across trunks; stop: touch DIR/STOP
+build/dance MERGES.txt OUT.txt --W 2000                                      # finish a file of merges
+```
+
+### Boards and walks: 10,283 (cloud session, 2026-12-25)
+
+A second Claude session, on two slow cores in the cloud, found 10,283 with a different program (`aimlns/`, its own notes are in
+`aimlns/HANDOFF.md`). It searches only the first 50 moves. Everything after that is judged by a fast solver:
+
+- **Walk** (`aimlns/src/walk.h`): the one-unit sits between the gathered board and the dance are a path on a fixed graph, because the
+  knight never stops on a dance square there. A beam over sits with a small network finds a good walk in 1 to 20 milliseconds. The exact merge
+  search above needs 5 to 20 seconds for the same board.
+- **Families** (`aimlns/src/families.h`): all 406,372 paths of single steps through one square of every opposite pair, grouped into 22,612
+  families, instead of the six hand-made dance sets used above. The dance may start anywhere.
+- **Merge** (`aimlns/src/mergebeam.h`): many small beams (width 60 to 300) ranked by two networks that learn during the run which
+  position of a good line they should have kept. Main pool, islands and an archive of tour kinds keep the search varied.
+
+On the 9950X (24 threads, one minute) it makes 8,200 tries and 360,000 walk searches, and goes from the 10,002 tour to 10,283 in about
+15 seconds.
+
+**The lesson:** a solver a thousand times faster, applied to every dance instead of a few, was worth more than exact scores for a narrow set.
+
+```
+cd aimlns && make all && ./build/aimlns selftest
+./build/boards --out ../runs/x --threads 24 --hours 10 --archive-share 0.6 --main-share 0.3 --learn 0.08 --kinds 1500 --breaks 14 \
+    data/boards.tsv                                        # stop: touch ../runs/x/STOP
+```
 
 ## Training
 
