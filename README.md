@@ -753,7 +753,12 @@ After the 10,283 tour the question was what else could beat it. Each idea got 1 
 its 322 best climbs stopped there. `boards --only 3f3f3f0f0f030300:f8 --archive-share 0.92 --new 0.45 --reroute 10050` found 10,295 after 21
 minutes, from a line of 10,056 that was cut after the climb.
 
-**In the record family several ways lead to 10,283 and none goes further:** the many small beams of `boards` (from any start), one beam of a million positions
+**Around 10,295** (`lab/middle.cpp`): with the same levels and depths of all waits after move 30 and no extra moves there are 351,714 boards
+in 9,410 groupings, all of them checked: none beats 10,295. A million-wide beam from its climb (2.9 million boards) ends there too. If b6 and
+c7 stood in the lower group the tour would gain 63 minutes. Such groupings exist (worth 10,504 with one more visit on every square,
+10,295 itself 10,441), but the visits that are left give 10,035 at best so far.
+
+**In the family of 10,283 several ways lead to that tour and none goes further:** the many small beams of `boards` (from any start), one beam of a million positions
 from the very first move (`lab/bigbeam.cpp`, 4.5 million boards judged in 5 minutes), and whole-tour neighbourhood search from a
 10,247 tour (`build/rulelns_x`, 8 minutes). The last phase is optimal for its start (`build/dance`), and no free wait can be longer.
 
