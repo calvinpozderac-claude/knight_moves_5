@@ -1,7 +1,7 @@
 // bigbeam: one very wide beam for the merge instead of many small ones, with the same two networks and the look ahead.
 //
 //   ./build/bigbeam OUT.tsv --run DIR --families LIST [--start FILE|root] [--cut N] [--width 1000000] [--keep 3] [--shape 30]
-//        [--last 60] [--noise 0] [--walks 60000] [--threads 24] [--least 9900] [--seed 1] [--through 1] [--relaxed 10400]
+//        [--last 60] [--noise 0] [--walks 60000] [--threads 24] [--least 9900] [--seed 1] [--through 1] [--relaxed 10400] [--per-start 3000]
 //
 // DIR has net.bin, merge1.bin and merge2.bin of a boards run. LIST: families like 3f3f0f0f0f0f0300:f8,... or @N for the N best ones
 // in DIR/archive.tsv. FILE: lines (openings, or tsv rows) of which the first N moves are used. Every board that the beam meets gets a
@@ -31,6 +31,7 @@ int main(int argc, char** argv) {
   float merit = 1e9;  // boards with so many minutes (less 19.5 for every jump after the 47th) are compared with all families
   int deepest = 9, openDepth = 3, openTotal = 4;
   int levels = 0;   // 1: a line per jump
+  int perStart = 1 << 30;  // most positions per jump that come from one start line
   float relaxed = 0;  // boards that would be worth so much with one more visit on every square off the dance go to OUT.relaxed.tsv,
                       // one line for all with the same heights; lab/reroute.cpp then looks for ways that leave the right visits
   int byLook = 0;   // 1: rank by minutes + look ahead only, for positions the second network was not trained for
@@ -56,6 +57,7 @@ int main(int argc, char** argv) {
     else if (a == "--least") least = stof(v);
     else if (a == "--breaks") breaks = stoi(v);
     else if (a == "--relaxed") relaxed = stof(v);
+    else if (a == "--per-start") perStart = stoi(v);
     else if (a == "--levels") levels = stoi(v);
     else if (a == "--by-look") byLook = stoi(v);
     else if (a == "--through") through = stoi(v);
@@ -191,7 +193,7 @@ int main(int argc, char** argv) {
         });
         vector<float> all;
         for (auto& x : sc) all.insert(all.end(), x.begin(), x.end());
-        const double share = (double)width * keep / (all.size() * (double)cur.size() / (groups * per));
+        const double share = (perStart < (1 << 29) ? 2.0 : 1.0) * width * keep / (all.size() * (double)cur.size() / (groups * per));
         if (share < 1) {
           const size_t k = all.size() * share;
           nth_element(all.begin(), all.begin() + k, all.end(), greater<float>());
@@ -220,7 +222,7 @@ int main(int argc, char** argv) {
       cs.reserve(total);
       for (auto& x : part) cs.insert(cs.end(), x.begin(), x.end()), vector<Small>().swap(x);
       auto better = [](const Small& x, const Small& y) { return x.sc > y.sc; };
-      size_t look2 = min(cs.size(), width * 2);
+      size_t look2 = min(cs.size(), perStart < (1 << 29) ? width * 4 : width * 2);
       if (cs.size() > look2) nth_element(cs.begin(), cs.begin() + look2, cs.end(), better), cs.resize(look2);
       sort(cs.begin(), cs.end(), better);
       vector<State> child(cs.size());
@@ -248,14 +250,17 @@ int main(int argc, char** argv) {
         nx.push_back(x.first), hs.push_back({-2 - x.second, 0, x.first.pos});
       }
       size_t open = 0, boards = 0;
+      vector<int> of(start.size(), 0);
       for (size_t i = 0; i < cs.size() && nx.size() - boards < width; i++) {
         if (flag[i] < 0 || (child[i].in && open >= width * p.openShare)) continue;
         if (boards > width && flag[i]) continue;
+        if (of[child[i].pat] >= perStart) continue;
         h1.at(hash[i].first, isNew);
         if (!isNew) continue;
         int* same = h2.at(hash[i].second, isNew);
         if (*same >= shape) continue;
         ++*same;
+        of[child[i].pat]++;
         boards += flag[i], open += child[i].in != 0;
         hs.push_back({cs[i].par, (int16_t)(child[i].T - cur[cs[i].par].T), child[i].pos});
         nx.push_back(child[i]);

@@ -10,6 +10,8 @@ mkdir -p runs/gov
 # With all threads on one chiplet its sensor (Tccd) reached 92 C while Tctl still read 84.
 CPUS=${KM5_CPUS:-0-5,8-13,16-21,24-29}; [ "$(nproc --all)" -ge 32 ] || CPUS=0-$(($(nproc --all) - 1))
 systemctl --user start km5.slice
+# the limit for all jobs together; --mem is the one for this job
+systemctl --user set-property --runtime km5.slice MemoryMax="${KM5_MEM:-21G}" MemorySwapMax=0
 if ! systemctl --user -q is-active km5-gov.service; then
   systemctl --user reset-failed km5-gov.service 2>/dev/null || true
   systemd-run --user -q --unit=km5-gov --working-directory="$PWD" "$PWD/.venv/bin/python" scripts/thermal_gov.py --unit km5.slice \

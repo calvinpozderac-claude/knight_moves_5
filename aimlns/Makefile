@@ -35,7 +35,7 @@ build/openings: src/openings.cpp $(HEADERS)
 	$(CXX) $(CXXFLAGS) -std=c++17 -pthread -o $@ src/openings.cpp
 
 # the experiments of 2026-12-26, see lab/ (every file says what it does and how to call it)
-LAB = climbs rewalk reroute profile bigbeam ideal caps flips extra splits finish
+LAB = climbs ways rewalk reroute profile middle around bigbeam ideal caps flips extra splits finish
 lab: $(addprefix build/,$(LAB))
 build/climbs: lab/climbs.cpp $(HEADERS)
 	mkdir -p build

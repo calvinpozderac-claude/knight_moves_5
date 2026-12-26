@@ -3,7 +3,7 @@
 // stay about the same; other opposite squares are lifted, so one or two squares end in another group, and other visits are used.
 //
 //   ./build/profile OUT.tsv --net NET.bin [--min 10000] [--merit 740] [--most 300] [--extra 1] [--keep 4000] [--eval 60000] [--walks 1500]
-//        [--breaks 0] [--threads 24] [--noise 25] [--rounds 1] [--far 3] FILES...
+//        [--breaks 0] [--threads 24] [--noise 25] [--rounds 1] [--far 3] [--same 40] [--groupings 60] FILES...
 #include "../src/boardvalue.h"
 #include "../src/lookahead.h"
 #include "../src/valuenet.h"
@@ -13,7 +13,7 @@ int main(int argc, char** argv) {
   string out, netFile;
   vector<string> files;
   float least = 10000, merit = -1e9, noise = 25;
-  int most = 300, far = 3, extra = 1, keep = 4000, evals = 60000, walks = 1500, breaks = 0, threads = 24, rounds = 1;
+  int most = 300, far = 3, same = 40, groupings = 60, extra = 1, keep = 4000, evals = 60000, walks = 1500, breaks = 0, threads = 24, rounds = 1;
   for (int i = 1; i < argc; i++) {
     string a = argv[i], v = i + 1 < argc ? argv[i + 1] : "";
     if (a.compare(0, 2, "--")) { (out.empty() ? out : files.emplace_back()) = a; continue; }
@@ -23,6 +23,8 @@ int main(int argc, char** argv) {
     else if (a == "--merit") merit = stof(v);
     else if (a == "--most") most = stoi(v);
     else if (a == "--far") far = stoi(v);
+    else if (a == "--same") same = stoi(v);
+    else if (a == "--groupings") groupings = stoi(v);
     else if (a == "--extra") extra = stoi(v);
     else if (a == "--keep") keep = stoi(v);
     else if (a == "--eval") evals = stoi(v);
@@ -128,7 +130,7 @@ int main(int argc, char** argv) {
           vector<Node> nx;
           unordered_set<u64> met;
           int8_t path[16];
-          const size_t limit = (size_t)evals * 6;
+          const size_t limit = (size_t)evals * 4;  // about 250 bytes each, twice, per thread
           vector<int> order(level[k].size());
           iota(order.begin(), order.end(), 0);
           for (size_t a = order.size(); a > 1; a--) swap(order[a - 1], order[rng(r) % a]);
@@ -156,7 +158,10 @@ int main(int argc, char** argv) {
           if (dead) break;
           if ((int)nx.size() > keep && !end) {  // every number of changed squares has its own share
             vector<vector<Node>> part(far + 1);
-            for (auto& x : nx) part[x.diff].push_back(x);
+            unordered_map<u64, int> alike;
+            for (size_t a = nx.size(); a > 1; a--) swap(nx[a - 1], nx[rng(r) % a]);
+            for (auto& x : nx)
+              if (alike[hashHeights(x.s.z) ^ ZP[x.s.pos]]++ < same) part[x.diff].push_back(x);
             nx.clear();
             for (auto& y : part) {
               const size_t share = keep, some = evals / (far + 1);
@@ -185,22 +190,34 @@ int main(int argc, char** argv) {
         if (dead) continue;
         const auto& ends = level.back();
         vector<pair<float, int>> c;
-        vector<vector<pair<float, int>>> byDiff(far + 1);
         Board b;
-        for (int n = 0; n < (int)ends.size(); n++) {
-          if (ends[n].s.in || !readBoard(ends[n].s, b) || !h8Fits(b, f) || roughLoss(b, f) > mostLoss(b)) continue;
-          float sum[ValueNet::D1];
-          vn.firstLayer(b.code, f.squares, f.flip, f.last, b.pos, b.up - b.low, sum);
-          byDiff[ends[n].diff].push_back({-(DANCE + b.minute + vn.rest(sum)), n});
-        }
+        unordered_map<u64, vector<int>> byHeights;
+        for (int n = 0; n < (int)ends.size(); n++)
+          if (!ends[n].s.in && readBoard(ends[n].s, b) && h8Fits(b, f) && roughLoss(b, f) <= mostLoss(b)) byHeights[hashHeights(ends[n].s.z)].push_back(n);
         size_t made = 0;
-        for (auto& y : byDiff) {
-          made += y.size();
-          sort(y.begin(), y.end());
-          if ((int)y.size() > walks / (far + 1)) y.resize(walks / (far + 1));
-          c.insert(c.end(), y.begin(), y.end());
+        vector<pair<float, const vector<int>*>> group;
+        for (auto& [h, list] : byHeights) {
+          made += list.size();
+          float v = -1e9;
+          for (int k = 0; k < 2; k++) {
+            const State& u = ends[list[rng(r) % list.size()]].s;
+            readBoard(u, b);
+            for (int q = 1; q < 63; q++)
+              if (!(f.squares >> q & 1) && !(b.out >> q & 1)) b.visits[q] = min(3, b.visits[q] + 1), b.missing[q] = max(0, b.missing[q] - 1);
+            v = max(v, predict(*w, F, u, b, row.family, 40));
+          }
+          group.push_back({-v, &list});
         }
-        const int widths[4] = {25, 100, 600, 3000}, limits[4] = {walks, max(20, walks / 8), max(8, walks / 60), 4};
+        sort(group.begin(), group.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+        if ((int)group.size() > groupings) group.resize(groupings);
+        for (auto& [v, list] : group) {
+          vector<int> id = *list;
+          for (size_t k = id.size(); k > 1; k--) swap(id[k - 1], id[rng(r) % k]);
+          const size_t some = max<size_t>(20, walks / group.size());
+          if (id.size() > some) id.resize(some);
+          for (int n : id) c.push_back({0, n});
+        }
+        const int widths[4] = {25, 100, 600, 3000}, limits[4] = {1 << 30, max(20, walks / 20), max(8, walks / 200), 4};
         for (int q = 0; q < 4 && !c.empty(); q++) {
           sort(c.begin(), c.end());
           if ((int)c.size() > limits[q]) c.resize(limits[q]);
@@ -210,6 +227,36 @@ int main(int argc, char** argv) {
             x.first = q ? min(x.first, v) : v;
           }
           sort(c.begin(), c.end());
+        }
+        auto lineOf = [&](int n) {
+          vector<const Node*> pieces;
+          for (int k = (int)level.size() - 1; k > 0; k--) pieces.push_back(&level[k][n]), n = level[k][n].par;
+          vector<Move> m;
+          State s = startState(), o;
+          for (size_t k = 0; k < pieces.size(); k++) {
+            const Node& p = *pieces[pieces.size() - 1 - k];
+            for (int g = 0; g < p.n; g++) {
+              step(s, g ? 0 : sits[k].D, p.path[g], o);
+              m.push_back({o.T - s.T, p.path[g]});
+              s = o;
+            }
+          }
+          return m;
+        };
+        {  // the best groupings, whatever their visits: worth with one more visit everywhere, and as they are
+          lock_guard<mutex> g(mu);
+          ofstream q(out + ".groupings.tsv", ios::app);
+          for (size_t k = 0; k < min<size_t>(12, group.size()); k++) {
+            int top = -1;
+            float v = -1e9;
+            for (int n : *group[k].second) {
+              readBoard(ends[n].s, b);
+              const float y = predict(*w, F, ends[n].s, b, row.family, 25);
+              if (y > v) v = y, top = n;
+              if (&n - group[k].second->data() > 400) break;
+            }
+            if (top >= 0) q << (int)-group[k].first << '\t' << Families::name(f) << '\t' << nm(f.last) << '\t' << movesText(lineOf(top)) << '\t' << (int)v << '\t' << group[k].second->size() << '\n';
+          }
         }
         float best = 0;
         for (auto& x : c) {
@@ -238,7 +285,7 @@ int main(int argc, char** argv) {
           if (T > top) {
             top = T;
             writeTour(out + ".best.txt", tour, to_string(T) + " minutes");
-            printf("*** %d (profile %zu was %.0f, %zu boards) with %s\n", T, i % rows.size(), row.v, made, Families::name(f).c_str());
+            printf("*** %d (profile %zu was %.0f, %zu boards in %zu groupings, the best worth %.0f with more visits) with %s\n", T, i % rows.size(), row.v, made, byHeights.size(), group.empty() ? 0 : -group[0].first, Families::name(f).c_str());
             fflush(stdout);
           }
         }
