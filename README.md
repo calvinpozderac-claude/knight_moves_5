@@ -758,8 +758,8 @@ group, and anneal. This tells in a minute whether a kind of tour can beat the re
 | Kind of tour | Best found | Ceiling | |
 |---|---|---|---|
 | Record family, 3f3f0f0f0f0f0300 | 10,283 | 10,309 | nearly exhausted: moving one or two squares to the other group, or up to three more visits, change nothing |
-| Family 3f3f3f0f0f030300 (dances on f6 and e6) | 10,237 | 10,374 | most room; boards of 885 minutes at jump 53, but 15 squares from a good grouping |
-| Family 3f3f1f0f0f070300 (dances on c3 and e6) | 10,224 | 10,364 | boards of 881 minutes at jump 48, 20 squares away |
+| Family 3f3f3f0f0f030300 (dances on f6 and e6) | 10,237 | 10,374 | most room on paper: boards of 885 minutes at jump 53, but 15 squares from a good grouping. A million-wide beam from its 322 best climbs stops at 10,237 again |
+| Family 3f3f1f0f0f070300 (dances on c3 and e6) | 10,224 | 10,364 | boards of 881 minutes at jump 48, 10 to 20 squares away |
 | Dances with one or two breaks | 10,226 | 10,310 | |
 | Climb to d8 instead of f8 (21 to 23 moves) | 10,010 | 10,040 | |
 | Climbs to g5 and g6 (new) | 9,345, 9,425 | 9,400, 9,570 | cost too many useful visits |
@@ -772,7 +772,9 @@ keeps more ways (1,195 best boards). `lab/climbs.cpp`, which keeps room for ever
 
 **Other ways between the same waits** (`src/reroute.h`, `lab/reroute.cpp`, option `--reroute`): the heights of a board depend only on the
 waits. Between two waits the knight can often take other squares, which leaves other visits for later. The beams keep at most 30 such
-variants per position. Trying all of them raised 286 of 522 efficient lines, often by 131 minutes (10,032 to 10,163).
+variants per position. Trying all of them raised 286 of 522 efficient lines, often by 131 minutes (10,032 to 10,163), but the lines that were
+already best (10,220 and more) hardly gained: one of 50 did. `lab/profile.cpp` also changes one to three of the waiting squares: no gain for
+the 40 best lines.
 
 ## Training
 
