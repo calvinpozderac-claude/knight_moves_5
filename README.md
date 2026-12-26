@@ -773,7 +773,7 @@ keeps more ways (1,195 best boards). `lab/climbs.cpp`, which keeps room for ever
 **Other ways between the same waits** (`src/reroute.h`, `lab/reroute.cpp`, option `--reroute`): the heights of a board depend only on the
 waits. Between two waits the knight can often take other squares, which leaves other visits for later. The beams keep at most 30 such
 variants per position. Trying all of them raised 286 of 522 efficient lines, often by 131 minutes (10,032 to 10,163), but the lines that were
-already best (10,220 and more) hardly gained: one of 50 did. `lab/profile.cpp` also changes one to three of the waiting squares: no gain for
+already best (10,220 and more) hardly gained: 4 of 50, the most 23 minutes. `lab/profile.cpp` also changes one to three of the waiting squares: no gain for
 the 40 best lines.
 
 ## Training
