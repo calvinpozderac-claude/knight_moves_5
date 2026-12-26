@@ -124,7 +124,8 @@ Since 2026-12-24 only **gt** is required; every record below passes both anyway.
 
 | Tour | Minutes | How it was found |
 |---|---|---|
-| `data/tours/rules_10283.txt` | **10,283** | A second Claude session in the cloud (2026-12-25, `aimlns boards`, two slow cores; see "Boards and walks"): F = 196, R = 364, Ψ = 3,046; 186 moves, 13 free sinks. Same 30 dance squares as 10,096, but the dance starts in the a2 corner |
+| `data/tours/rules_10295.txt` | **10,295** | `aimlns boards` with re-routing, only for the dance family with the highest ceiling (2026-12-26, 21 minutes; see "Many short experiments around 10,283"): F = 196, R = 380, Ψ = 3,050; 182 moves, 145 waits, 11 free sinks. Dances on f6 and e6 instead of c3 and d3 |
+| `data/tours/rules_10283.txt` | 10,283 | A second Claude session in the cloud (2026-12-25, `aimlns boards`, two slow cores; see "Boards and walks"): F = 196, R = 364, Ψ = 3,046; 186 moves, 13 free sinks. Same 30 dance squares as 10,096, but the dance starts in the a2 corner |
 | `data/tours/rules_10096.txt` | 10,096 | Evolution of gathering paths with exact scoring (2026-12-25/26, see "Exact merge and dance search"): F = 193, R = 355, Ψ = 3,032; 184 moves |
 | `data/tours/rules_10085.txt`, `rules_10086.txt` | 10,085, 10,086 | Exact dance solver (`src/dance.cpp`) on merges the beams had finished 4 minutes shorter; then the same dance square may swap the groups twice |
 | `data/tours/rules_10076.txt`, `rules_10077.txt`, `rules_10081.txt` | 10,076 – 10,081 | Learned-value beams trained on the c3/d3 dance set, then a wide exact merge search (`src/mitm2.cpp`) |
@@ -743,12 +744,16 @@ cd aimlns && make all && ./build/aimlns selftest
     data/boards.tsv                                        # stop: touch ../runs/x/STOP
 ```
 
-### Many short experiments around 10,283 (2026-12-26)
+### Many short experiments around 10,283, and 10,295 (2026-12-26)
 
 After the 10,283 tour the question was what else could beat it. Each idea got 1 to 15 minutes of the 9950X. The tools are in
 `aimlns/lab/`; new options of `boards` are `--floor`, `--reroute`, `--knight-ends`, `--only-last`, `--least-minutes` and `--most-minutes`.
 
-**Several ways lead to 10,283 and none goes further:** the many small beams of `boards` (from any start), one beam of a million positions
+**The ceiling told where to look, and that gave 10,295.** The second family of the table was at 10,237 and even a million-wide beam from
+its 322 best climbs stopped there. `boards --only 3f3f3f0f0f030300:f8 --archive-share 0.92 --new 0.45 --reroute 10050` found 10,295 after 21
+minutes, from a line of 10,056 that was cut after the climb.
+
+**In the record family several ways lead to 10,283 and none goes further:** the many small beams of `boards` (from any start), one beam of a million positions
 from the very first move (`lab/bigbeam.cpp`, 4.5 million boards judged in 5 minutes), and whole-tour neighbourhood search from a
 10,247 tour (`build/rulelns_x`, 8 minutes). The last phase is optimal for its start (`build/dance`), and no free wait can be longer.
 
@@ -758,7 +763,7 @@ group, and anneal. This tells in a minute whether a kind of tour can beat the re
 | Kind of tour | Best found | Ceiling | |
 |---|---|---|---|
 | Record family, 3f3f0f0f0f0f0300 | 10,283 | 10,309 | nearly exhausted: moving one or two squares to the other group, or up to three more visits, change nothing |
-| Family 3f3f3f0f0f030300 (dances on f6 and e6) | 10,237 | 10,374 | most room on paper: boards of 885 minutes at jump 53, but 15 squares from a good grouping. A million-wide beam from its 322 best climbs stops at 10,237 again |
+| Family 3f3f3f0f0f030300 (dances on f6 and e6) | **10,295** | 10,375 | most room, so it got a search of its own. The new record's board is two squares (b6, c7) from 10,358 |
 | Family 3f3f1f0f0f070300 (dances on c3 and e6) | 10,224 | 10,364 | boards of 881 minutes at jump 48, 10 to 20 squares away |
 | Dances with one or two breaks | 10,226 | 10,310 | |
 | Climb to d8 instead of f8 (21 to 23 moves) | 10,010 | 10,040 | |
