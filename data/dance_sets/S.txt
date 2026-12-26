@@ -1,0 +1,1 @@
+--ord "c4 d4 b3 b2 a2 a3 a4 b4 b5 a5 a6 b6 b7 a7 a8 b8 c8 c7 c6 c5 d5 d6 d7 d8 e8 e7 e6 f6 f7 f8" --ordk "c4:1 d4:2 c5:3 b4:3 d5:3 b3:4 c6:4 b2:6 a2:6" --ends "d4 c4" --yr "e4 e5 f5 f4 d3 c3" --bal 96 64

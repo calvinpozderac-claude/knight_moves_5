@@ -387,6 +387,7 @@ static vector<S> states_of(const vector<M>& X) {
 // ---- sfl: greedy free-sink pass (fw93's insertion sweep inside the search): at every in-group zero-wait hop
 // (dz 0 knight move to a member of the knight's group) try a free sink of 1..FREEMAX units (or change an existing
 // one); later moves keep their dz (their waits re-derive); keep the best exact-necessary improvement; 3 rounds.
+static int XK0 = 1, XK1 = 1 << 20, XD = 2, XPD = 2, XP = 1; static long long XB = 2000000;  // crossover: prefix lengths, DFS depth, patch depth and patches, node budget per prefix
 static double BLOCKP = 0; static int BLO = 85;  // sfl: share of op 4 that moves whole dance blocks, from move BLO
 static int FSP = 0; static long long FSPG = 60, FSP_GAIN = 0, FSP_CALLS = 0, FSP_HIT = 0;
 static long long score_from(S s, const vector<M>& X, size_t i0) {
@@ -586,6 +587,7 @@ int main(int argc, char** argv) {
     else if (s == "--dump") DUMPF = fopen(argv[++a], "w");  // sfl: accepted tours with free sinks (for validation)
     else if (s == "--dumpmax") DUMPMAX = atoi(argv[++a]);
     else if (s == "--vpen") VPEN = atoll(argv[++a]);
+    else if (s == "--xk") { XK0 = atoi(argv[++a]); XK1 = atoi(argv[++a]); } else if (s == "--xd") XD = atoi(argv[++a]); else if (s == "--xpd") XPD = atoi(argv[++a]); else if (s == "--xp") XP = atoi(argv[++a]); else if (s == "--xb") XB = atoll(argv[++a]);
     else if (s == "--fbonus") FBONUS = atoll(argv[++a]);
     else if (s == "--fdump") { FDUMP = fopen(argv[++a], "a"); FDMIN = atoi(argv[++a]); }
     else if (s == "--vsq") { string l = argv[++a]; for (size_t k = 0; k + 1 < l.size(); k += 3) VSQ[(l[k]-'a')+8*(l[k+1]-'1')] = true; }
@@ -686,16 +688,16 @@ int main(int argc, char** argv) {
   if (XOVER) {
     for (size_t a = 0; a < recs.size(); a++) for (size_t b = 0; b < recs.size(); b++) {
       auto stA = states_of(recs[a].X);
-      Search S1; S1.setY(recs[b].X); S1.X = &recs[b].X; S1.budget = 2000000;
+      Search S1; S1.setY(recs[b].X); S1.X = &recs[b].X; S1.budget = XB;
       long long bt = -1; vector<M> bs;
-      for (size_t k = 1; k < recs[a].X.size(); k++) {
+      for (size_t k = max(1, XK0); k < min(recs[a].X.size(), (size_t)XK1); k++) {
         S1.path.assign(recs[a].X.begin(), recs[a].X.begin() + k);
         S1.bestT = -1; S1.bestA = -(1LL<<60); S1.best.clear(); S1.nodes = 0; S1.memo.clear();
-        S1.D = 2; S1.jlo = 1; S1.jhi = (int)recs[b].X.size() - 1; S1.i0 = -100; S1.sameXY = false; S1.PD = 2;
-        S st = stA[k]; S1.win_dfs(st, 0, false, 1);
+        S1.D = XD; S1.jlo = 1; S1.jhi = (int)recs[b].X.size() - 1; S1.i0 = -100; S1.sameXY = false; S1.PD = XPD; S1.R = XPD + 3;
+        S st = stA[k]; S1.win_dfs(st, 0, false, XP);
         if (S1.bestT > bt) { bt = S1.bestT; bs = S1.best; }
       }
-      printf("xover %lld x %lld: best %lld\n", recs[a].T, recs[b].T, bt); fflush(stdout);
+      printf("xover %lld x %lld: best %lld\n", recs[a].T, recs[b].T, bt); if (bt > 0) { long long TT; string o = fmt_tour(bs, &TT); printf("XT %lld %s\n", TT, o.c_str()); } fflush(stdout);
       if (bt > 0) { Elite e{bt, bs}; if (score_full(bs) != bt) printf("  MISMATCH %lld\n", score_full(bs)); else { add_elite(e); if (bt > gbest.T) { gbest = e; save(gbest, "xover"); } } }
     }
   }

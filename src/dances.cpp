@@ -1,0 +1,12 @@
+// dances (2026-12-25): the dance endings found in tour pools. The dance starts with the first sit of 3 or more levels on a dance square after which no
+// more than 4 moves in a row are zero waits and all sits are 3 or 4 levels deep. Grouped by start square, dance visits used before and other squares used as stepping stones.
+// usage: dances MIN_T FILE...
+#include "rule.h"
+#include <map>
+int main(int argc, char** argv) { init_board(); rule::rinit(); int minT = atoi(argv[1]); struct G { int n = 0, bT = 0, bD = 0, bS = 0; double q = -1e9; string l; }; std::map<string, G> g; std::unordered_set<string> seen;
+  for (int a = 2; a < argc; a++) { std::ifstream in(argv[a]); string l; while (getline(in, l)) { if (l.empty() || l[0] == '#' || std::count(l.begin(), l.end(), '(') < 100 || !seen.insert(l).second) continue; auto X = rule::parse(l); if (X.empty()) continue; vector<S> st; int T = rule::replay(X, &st); if (T < minT) continue; int n = X.size();
+      const S& z = st.back(); int lo = 1 << 20; for (int i = 0; i < 64; i++) lo = min<int>(lo, z.alt[i]); uint64_t xs = 0; for (int i = 1; i < 63; i++) if (z.alt[i] <= lo + 3 && z.alt[63 - i] > lo + 3) xs |= 1ULL << i;
+      int c = n - 1; for (int i = n - 1; i >= 70; i--) { int d = X[i].d, p = st[i].pos; if (d == 0) { int run = 0; while (i - run >= 0 && X[i - run].d == 0) run++; if (run > 4) break; continue; } if (d < 3 || !(xs >> p & 1)) break; c = i; }
+      const S& s = st[c]; vector<int> later(64, 0); for (int i = c; i < n; i++) later[X[i].q]++; string k = nm(s.pos) + " | used before:"; double ideal = 0; int ns = 0; for (int q = 0; q < 64; q++) if (xs >> q & 1) { int u = s.vis[q] - (q == s.pos); if (u) k += " " + nm(q) + string(u > 1 ? "*2" : ""); ns++; } k += " | via:"; for (int q = 0; q < 63; q++) if (!(xs >> q & 1) && later[q]) k += " " + nm(q) + (later[q] > 1 ? "*2" : ""); int miss = 0; for (int q = 0; q < 64; q++) if (xs >> q & 1) miss += 3 - z.vis[q]; k += " | unused " + to_string(miss) + " | squares " + to_string(ns) + " end " + nm(X[n - 2].q);
+      (void)ideal; auto& e = g[k]; e.n++; int D = T - s.T; if (T > e.bT) { e.bT = T; e.bS = s.T; e.l = l; } if (D > e.bD) e.bD = D; } }
+  vector<pair<int, string>> v; for (auto& k : g) v.push_back({k.second.bT, k.first}); std::sort(v.rbegin(), v.rend()); printf("%zu tours, %zu dance types\n", seen.size(), g.size()); for (size_t i = 0; i < v.size() && i < 40; i++) { auto& e = g[v[i].second]; printf("T %d (n %d, dance from T %d = %d min; longest dance %d) %s\n", e.bT, e.n, e.bS, e.bT - e.bS, e.bD, v[i].second.c_str()); } }

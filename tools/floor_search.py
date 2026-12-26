@@ -77,11 +77,14 @@ def free_cpu(names):
     return next((c for c in CPU_ORDER if c not in used), None)
 
 
+NEED_CEIL = False  # 2026-12-24: the user's rule is gt only (every sink has a longer length that breaks the tour)
+
+
 def verify(tour):
     r = subprocess.run([f'{ROOT}/.venv/bin/python', f'{ROOT}/tools/rule_check.py', '-v', '/dev/stdin'], input=tour + '\n',
                        capture_output=True, text=True)
     m = re.search(r'T=(\d+) .*gt=(\w+) ceil=(\w+)', r.stdout)
-    return (int(m.group(1)), m.group(2) == 'OK' and m.group(3) == 'OK') if m else (0, False)
+    return (int(m.group(1)), m.group(2) == 'OK' and (m.group(3) == 'OK' or not NEED_CEIL)) if m else (0, False)
 
 
 def record_now():
@@ -239,7 +242,8 @@ class Run:
         fn = f'{ROOT}/data/tours/rules_{T}.txt'
         if not os.path.exists(fn):
             with open(fn, 'w') as f:
-                f.write(f'# {T:,}: valid under BOTH user rules of 2026-12-14 (gt and ceil), checked by tools/rule_check.py.\n')
+                f.write(f'# {T:,}: valid under the user rule of 2026-12-24 (gt: every sink has a longer length that breaks the '
+                        f'tour), checked by tools/rule_check.py.\n')
                 f.write(f'# Found {time.strftime("%Y-%m-%d %H:%M")} by the floor-first search (tools/floor_search.py, '
                         f'{self.dir} {name}); T = 421 + 64*{t["F"]} + {t["R"]} - {t["psi"]}.\n')
                 f.write(key + '\n')
