@@ -18,6 +18,17 @@
 #include "families.h"
 #include "walknet.h"
 
+// How thorough the search is. lab/rewalk.cpp can be built with larger numbers to look at good boards again.
+#ifndef WALK_PATHS
+#define WALK_PATHS 3  // paths kept for every target square
+#endif
+#ifndef WALK_WAYS
+#define WALK_WAYS 6  // ways kept for the repair after an exchange
+#endif
+#ifndef WALK_JUMPS
+#define WALK_JUMPS 3  // jumps between two waits; longer ones only to squares that must get a wait
+#endif
+
 struct Walk {
   struct Pos {
     u64 v0, v1;  // visits left, two bits
@@ -96,7 +107,7 @@ struct Walk {
       if (label[O] < 0) continue;
       u64 b = 1ULL << (63 - O);
       // label the point must have at the end: 1 = upper group at the start of the dance, -1 = no matter
-      int want = O == 63 ? !f.lastUp : H >> O & 1 ? (((O % 8 + O / 8) & 1) != low1) != (f.flip >> O & 1) : -1;
+      int want = O == 63 ? (f.end == 3 ? -1 : !f.lastUp) : H >> O & 1 ? (((O % 8 + O / 8) & 1) != low1) != (f.flip >> O & 1) : -1;
       if (!(walk & ~lone & b)) {
         if (want >= 0 && label[O] != want) fixedLoss += WRONG;
       } else if (want < 0) {
@@ -327,7 +338,7 @@ struct Walk {
   unordered_map<u64, int> sameWaits;
   struct Ways {
     int n;
-    Path p[3];
+    Path p[WALK_PATHS];
   } ways[64];
   u64 reach[4][2][64], canSwap = 0, canEnd = 0;  // squares one jump away without a wait at offset 1 / 2
   int bestLevel = 0, bestIndex = 0, bestAct = -1;
@@ -422,7 +433,7 @@ struct Walk {
   // one level above the new upper group.
   vector<vector<int>> waysBetween(int p, int O) const {
     vector<vector<int>> open{{p}}, ways;
-    for (int depth = 0; depth < 4 && ways.size() < 6; depth++) {
+    for (int depth = 0; depth < 4 && ways.size() < WALK_WAYS; depth++) {
       vector<vector<int>> more;
       for (auto& way : open) {
         const int at = way.back(), group = way.size() == 1 ? 0 : label[at];
@@ -437,7 +448,7 @@ struct Walk {
       }
       open.swap(more);
     }
-    if (ways.size() > 6) ways.resize(6);
+    if (ways.size() > WALK_WAYS) ways.resize(WALK_WAYS);
     return ways;
   }
   void findExchanges(u64 out) {
@@ -635,7 +646,7 @@ struct Walk {
         if ((c >> i & 1) && !endFlipped[i].empty()) ends |= 1ULL << twin[i];
     }
     const u64 goals = ok | swaps | ends;
-    const int most = net ? 3 : min(3, w.paths);
+    const int most = net ? WALK_PATHS : min(WALK_PATHS, w.paths);
     u64 found = 0;
     auto arrive = [&](const Path& p, int at) {
       const u64 b = 1ULL << at;
@@ -667,9 +678,9 @@ struct Walk {
     };
     const Path here{0, {}, 0};
     if (!s.waited && (ok | ends) >> s.pos & 1) arrive(here, s.pos);
-    walkOn(walkOn, here, s.pos, open, 3);
+    walkOn(walkOn, here, s.pos, open, WALK_JUMPS);
     // longer paths only to squares that must still get a wait and were not reached; `via` leaves out hopeless detours
-    for (int length = 4; length <= w.longest; length++) {
+    for (int length = WALK_JUMPS + 1; length <= w.longest; length++) {
       const u64 missing = needed(s) & ok & ~found;
       if (!missing) break;
       u64 via[8];

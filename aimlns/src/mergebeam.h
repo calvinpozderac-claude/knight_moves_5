@@ -14,6 +14,7 @@ struct MergeBeam {
     int perShape = 20;          // positions with the same heights
     float openShare = .3f;      // largest share of positions whose last wait is not pinned yet
     int openDepth = 3, openTotal = 4, openAge = 10;  // limits for waits before a jump inside the sinking group
+    int deepest = 9;  // most levels of one wait
     int lastJump = 54, collectFrom = 36;
     u64 seed = 1;
     // Heights (hashes) of good lines that are known already, with the best value of such a line. From jump `newFrom` on
@@ -211,8 +212,8 @@ struct MergeBeam {
           if (D == 0 || (pin ? pp.pd : 0) + D <= p.openTotal) list[count++] = {(int8_t)D, (uint8_t)q};
       } else {
         const int k = type == 1 ? 2 : type == 2 ? 1 : 0, up = A + k - pp.z[q], down = A - k - pp.z[q];
-        if (up >= 0 && up <= 9) list[count++] = {(int8_t)up, (uint8_t)q};
-        if (k && down >= 0 && down <= 9) list[count++] = {(int8_t)down, (uint8_t)q};
+        if (up >= 0 && up <= p.deepest) list[count++] = {(int8_t)up, (uint8_t)q};
+        if (k && down >= 0 && down <= p.deepest) list[count++] = {(int8_t)down, (uint8_t)q};
       }
     }
     if (!count) return;

@@ -22,7 +22,7 @@ struct Families {
   struct Family {
     u64 squares;
     int8_t m, last;
-    int8_t end;          // jump type from the last square to h8: 1 or 2
+    int8_t end;          // jump type from the last square to h8: 1 or 2 (3 with knightEnds)
     int from, n, few;    // its paths in `paths`; the first `few` are a varied sample, enough to judge a position
     bool lastUp;         // the last square starts the dance in the upper group
     uint8_t choice[32];  // for each pair k: 0 if the dance uses square k, 1 for its opposite, 2 for neither; +3 if that
@@ -40,10 +40,15 @@ struct Families {
   };
   vector<Path> paths;
   vector<Family> list;
+  // Paths may also end a knight move away from h8, on f7 or g6 (option --knight-ends). Then h8 may stand in either
+  // group: in the other one the last wait has 2 levels, in the same one it has none.
+  bool knightEnds = false;
+  static constexpr float SAME_GROUP = 36;  // what it costs if h8 stands in the group of the last square
+  static float endLoss(int end) { return end == 1 ? -17 : end == 2 ? 0 : 18; }
 
   void build() {
     for (int last = 1; last < 63; last++)
-      if (jumpType[last][63] == 1 || jumpType[last][63] == 2) {
+      if (jumpType[last][63] == 1 || jumpType[last][63] == 2 || (knightEnds && jumpType[last][63] == 3)) {
         stack[0] = last;
         extend(last, 1u | 1u << orb(last), 1);
       }
@@ -65,7 +70,7 @@ struct Families {
       f.end = jumpType[(int)f.last][63];
       f.lastUp = f.m % 2 == 1;  // the first square is always in the upper group
       for (int k = 0; k < 32; k++) f.choice[k] = f.squares >> k & 1 ? 0 : f.squares >> (63 - k) & 1 ? 1 : 2;
-      f.bonus = f.m == 31 ? 83 : f.end == 1 ? 17 : 0;
+      f.bonus = (f.m == 31 ? 83 : 0) - (f.end == 3 || f.m < 31 ? endLoss(f.end) : 0);
       // varied sample first: at most 25 paths for each first square
       u32 h = 12345;
       auto& id = g.second;
@@ -191,7 +196,7 @@ struct Families {
         const int q = f.squares >> k & 1 ? k : f.squares >> (63 - k) & 1 ? 63 - k : -1;
         f.choice[k] = q < 0 ? 2 : (q != k) + 3 * (int)(f.flip >> q & 1);
       }
-      f.bonus = m == 31 ? 83 : f.end == 1 ? 17 : 0;
+      f.bonus = (m == 31 ? 83 : 0) - (f.end == 3 || m < 31 ? endLoss(f.end) : 0);
       map<array<int8_t, 8>, int> known;
       for (auto& x : g.second) {
         const int number = paths.size() - f.from;
@@ -304,7 +309,7 @@ struct Families {
     };
     f[0][0] = 0;
     f[0][1] = f[0][2] = NO;
-    float extra = end == 2 ? 0 : -17;
+    float extra = endLoss(end);
     int8_t ix[64];
     memset(ix, -1, sizeof ix);
     for (int i = 0; i < m; i++) {

@@ -12,7 +12,7 @@ BEST = $(lastword $(sort $(wildcard data/tours/rules_1*.txt)))
 
 all: build/boards build/walklab build/mergelab build/aimlns build/openings
 
-NEW = src/families.h src/walk.h src/walknet.h src/boardvalue.h src/valuenet.h src/lookahead.h src/simd.h src/mergescore.h src/mergebeam.h src/mergetrain.h
+NEW = src/reroute.h src/families.h src/walk.h src/walknet.h src/boardvalue.h src/valuenet.h src/lookahead.h src/simd.h src/mergescore.h src/mergebeam.h src/mergetrain.h
 
 build/boards: src/boards.cpp $(NEW) $(HEADERS)
 	mkdir -p build
@@ -34,6 +34,16 @@ build/openings: src/openings.cpp $(HEADERS)
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -std=c++17 -pthread -o $@ src/openings.cpp
 
+# the experiments of 2026-12-26, see lab/ (every file says what it does and how to call it)
+LAB = climbs rewalk reroute bigbeam ideal caps flips extra splits finish
+lab: $(addprefix build/,$(LAB))
+build/climbs: lab/climbs.cpp $(HEADERS)
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) -std=c++17 -pthread -o $@ lab/climbs.cpp
+$(addprefix build/,$(filter-out climbs,$(LAB))): build/%: lab/%.cpp $(NEW) $(HEADERS)
+	mkdir -p build
+	$(CXX) $(BOARDFLAGS) -std=c++17 -pthread -o $@ $<
+
 test: all
 	./build/aimlns selftest
 	python3 tools/check.py $(BEST)
@@ -48,4 +58,4 @@ bench: all
 clean:
 	rm -rf build
 
-.PHONY: all test bench clean
+.PHONY: all lab test bench clean

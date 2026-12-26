@@ -36,6 +36,7 @@
 #include "boardvalue.h"
 #include "mergebeam.h"
 #include "mergetrain.h"
+#include "reroute.h"
 #include "valuenet.h"
 
 struct Line {  // moves up to a board
@@ -62,7 +63,7 @@ struct Pool {  // lines that are searched together: the main pool, or the island
 
 // Boards of one kind: the same climb, the same dance family, and about the same minutes for their number of jumps.
 static u64 kindOf(u64 climb, int family, int T, int jumps) {
-  return climb << 24 | (u64)(family * 16 + max(0, min(9, (T - 28 * (jumps - 47) - 660) / 30)));
+  return climb << 24 | (u64)(family * 16 + max(0, min(15, (T - 28 * (jumps - 47) - 660) / 30)));
 }
 static int familyOf(u64 kind) { return (kind & 0xFFFFFF) / 16; }
 // The climb of a line: a number made from the heights when the knight reaches level 6 for the first time. `text` gets
@@ -103,9 +104,23 @@ struct Search {
   bool onlyBreaks = false;  // the archive keeps only lines whose dance has a break
   string only;              // the same for a list of families, for example 3f3f0f0f0f0f0300/4040000:f8,...
   unordered_set<int> onlyFamilies;
+  float leastMinutes = -1e9, mostMinutes = 1e9;  // the same for the minutes of a board, as if it had come at jump 47
+  string onlyLast;  // the same for the last square of the dance, for example f7,g6
+  bool allowed(int family) const {  // in the archive
+    const auto& f = F.list[family];
+    if (onlyBreaks && !f.breaks) return false;
+    if (!onlyFamilies.empty() && !onlyFamilies.count(family)) return false;
+    return onlyLast.empty() || onlyLast.find(nm(f.last)) != string::npos;
+  }
   float newShare = .3f;     // share of the beams that must leave the lines known already
   float learnShare = .12f;  // share of the computing time for training the two networks that steer the beam
   string openingFile;
+  float rerouteFrom = 1e9;  // new lines worth so much are tried with other ways between their waits (reroute.h)
+  int rerouteWalks = 300, rerouteKeep = 3000, rerouteExtra = 1;
+  float rerouteBelow = 140;  // and only if they are not further below the line they come from
+  unordered_set<u64> rerouted;  // guarded by mu
+  atomic<long> reroutes{0}, rerouteGains{0};
+  float floor = 9150;  // lines worth less are not kept; a new kind of tour needs a low one to begin with
 
   Families F;
   vector<vector<Move>> openings;
@@ -237,8 +252,7 @@ struct Search {
   }
   void addToArchive(Line x) {
     auto& kinds = archive.niches;
-    if (onlyBreaks && !F.list[x.family].breaks) return;
-    if (!onlyFamilies.empty() && !onlyFamilies.count(x.family)) return;
+    if (!allowed(x.family)) return;
     // the board counts where all points stand on two levels for the first time and nothing but the walk follows
     State s = startState(), t, at;
     Board b;
@@ -252,6 +266,8 @@ struct Search {
     }
     if (first) x.moves.resize(first), s = at;
     if (!readBoard(s, b)) return;
+    const float minutes = s.T - 28.f * ((int)x.moves.size() - 47);
+    if (minutes < leastMinutes || minutes > mostMinutes) return;
     x.climb = climbOf(x.moves);
     auto& lines = kinds[kindOf(x.climb, x.family, s.T, x.moves.size())].lines;
     // not twice the same board, and at most three lines with the same first 32 jumps
@@ -567,7 +583,7 @@ struct Search {
     else {
       for (int k = 0; k < (int)F.list.size(); k++) {
         float r = roughLoss(b, F.list[k]) - F.list[k].bonus;
-        if (r < 500 && h8Fits(b, F.list[k])) list.push_back({r, k});
+        if (r < 500 && h8Fits(b, F.list[k]) && (onlyLast.empty() || allowed(k))) list.push_back({r, k});
       }
       sort(list.begin(), list.end());
       if (list.size() > 100) list.resize(100);
@@ -586,11 +602,11 @@ struct Search {
         w.weights = k ? Walk::plain() : Walk::Weights();
         Line z{0, y.second, false, x.moves};
         z.value = judge(w, x.s, b, y.second, k ? 500 : 1000);
-        if (z.value > 9300) play(w, x.s, z);
+        if (z.value > floor + 150) play(w, x.s, z);
         if (z.value > best.value) best = z;
       }
     if (x.value > best.value) best = {x.value, x.family, true, x.moves};
-    if (best.value < 8950) return;
+    if (best.value < floor - 200) return;
     lock_guard<mutex> g(mu);
     add(mainPool, best);
     if (archiveShare > 0) add(archive, best);
@@ -746,6 +762,7 @@ struct Search {
     auto walk = make_unique<Walk>();
     vector<ValueNet::Table> tables(2);
     LookAhead look;
+    Reroute reroute;
     const WalkNet* const learned = learnedWalk ? &walkNet : nullptr;
     walk->net = learned;
     const int w1 = learned ? 25 : 100, w2 = learned ? 70 : 500, w3 = learned ? 300 : 1500;
@@ -849,7 +866,7 @@ struct Search {
 
       // what a board must beat: in the archive the best line of its kind
       unordered_map<u64, float> known;
-      float newKind = 9600;
+      float newKind = floor + 450;
       u64 climb = 0;  // of the source line, if the try keeps it
       auto toBeat = [&](int family, const State& s, int jumps) {
         if (!climb) return 0.f;
@@ -1092,15 +1109,15 @@ struct Search {
           float v = judge(*walk, s, b, x.family, w2);
           const float rival = climb ? toBeat(x.family, s, found[x.board].j) : source;
           if (v > rival - 60 && (kinds || v < bestTour - 100)) v = max(v, judge(*walk, s, b, x.family, w3));
-          if (v >= 9150) {
+          if (v >= floor) {
             Line y{v, x.family, false, movesTo(beam, start, found[x.board].j, found[x.board].i)};
-            if (v > 9300) play(*walk, s, y, origin);
-            if (v > 9300 && !y.played && v > rival - 80) {  // second opinion
+            if (v > floor + 150) play(*walk, s, y, origin);
+            if (v > floor + 150 && !y.played && v > rival - 80) {  // second opinion
               walk->net = nullptr;
               if (!learned) walk->weights = Walk::plain();
               Line z = y;
               z.value = judge(*walk, s, b, x.family, 700);
-              if (z.value > 9300) play(*walk, s, z, origin);
+              if (z.value > floor + 150) play(*walk, s, z, origin);
               if (z.value > y.value) y = z;
               walk->weights = Walk::Weights();
               walk->net = learned;
@@ -1111,6 +1128,33 @@ struct Search {
           x.value = max(x.value, v);
         }
         learn(b, x.family, x.value);
+      }
+      // the same waits with other ways between them
+      if (rerouteFrom < 1e8 && guess) {
+        vector<Line> more;
+        for (auto& x : good) {
+          const float rival = source > 0 ? source : (float)bestTour;
+          if (x.value < rerouteFrom || x.value < rival - rerouteBelow) continue;
+          const u64 key = Reroute::keyOf(x.moves, x.family);
+          {
+            lock_guard<mutex> g(mu);
+            if (!rerouted.insert(key).second) continue;
+          }
+          reroute.walks = rerouteWalks, reroute.keep = rerouteKeep, reroute.extra = rerouteExtra;
+          walk->net = learned;
+          walk->weights = Walk::Weights();
+          reroute.run(F, *walk, *guess, x.moves, x.family, x.value, r);
+          reroutes++;
+          if (reroute.value <= x.value + .5) continue;
+          rerouteGains++;
+          State s;
+          if (!replay(reroute.moves, s) || !readBoard(s, b)) continue;
+          Line y{reroute.value, x.family, false, reroute.moves};
+          predict(*walk, F, s, b, x.family, 3000);
+          play(*walk, s, y, string("other ways of a line of ") + to_string((int)x.value));
+          if (y.played) more.push_back(y);
+        }
+        good.insert(good.end(), more.begin(), more.end());
       }
       if (logTries) {
         float top = 0;
@@ -1163,6 +1207,7 @@ struct Search {
       s += " | " + to_string(islandsEnded) + " islands ended, now at";
       for (auto& p : islands) s += " " + to_string((int)p.best);
     }
+    if (reroutes > 0) s += " | " + to_string((long)rerouteGains) + " of " + to_string((long)reroutes) + " lines gained by other ways";
     if (archiveShare > 0) s += " | archive: " + to_string(archive.niches.size()) + " kinds of boards";
     if (lessons > 0) {
       snprintf(t, sizeof t, ", %ld lessons for the beam, %.0f%% of the good lines kept", (long)lessons,
@@ -1172,7 +1217,7 @@ struct Search {
     }
     say(s);
     if (archiveShare > 0) {
-      map<int, array<float, 10>> table;  // by family
+      map<int, array<float, 16>> table;  // by family
       unordered_map<u64, pair<const Line*, int>> climbs;
       for (auto& n : archive.niches) {
         auto& row = table[familyOf(n.first)];
@@ -1378,6 +1423,24 @@ int main(int argc, char** argv) {
       s->openingFile = v;
     else if (a == "--steered")
       s->steeredShare = stof(v);
+    else if (a == "--reroute")
+      s->rerouteFrom = stof(v);
+    else if (a == "--reroute-walks")
+      s->rerouteWalks = stoi(v);
+    else if (a == "--reroute-extra")
+      s->rerouteExtra = stoi(v);
+    else if (a == "--reroute-below")
+      s->rerouteBelow = stof(v);
+    else if (a == "--least-minutes")
+      s->leastMinutes = stof(v);
+    else if (a == "--most-minutes")
+      s->mostMinutes = stof(v);
+    else if (a == "--only-last")
+      s->onlyLast = v;
+    else if (a == "--floor")
+      s->floor = stof(v);
+    else if (a == "--knight-ends")
+      s->F.knightEnds = stoi(v);
     else if (a == "--log-tries")
       s->logTries = stoi(v);
     else {

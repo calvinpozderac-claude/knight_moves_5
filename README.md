@@ -743,6 +743,37 @@ cd aimlns && make all && ./build/aimlns selftest
     data/boards.tsv                                        # stop: touch ../runs/x/STOP
 ```
 
+### Many short experiments around 10,283 (2026-12-26)
+
+After the 10,283 tour the question was what else could beat it. Each idea got 1 to 15 minutes of the 9950X. The tools are in
+`aimlns/lab/`; new options of `boards` are `--floor`, `--reroute`, `--knight-ends`, `--only-last`, `--least-minutes` and `--most-minutes`.
+
+**Several ways lead to 10,283 and none goes further:** the many small beams of `boards` (from any start), one beam of a million positions
+from the very first move (`lab/bigbeam.cpp`, 4.5 million boards judged in 5 minutes), and whole-tour neighbourhood search from a
+10,247 tour (`build/rulelns_x`, 8 minutes). The last phase is optimal for its start (`build/dance`), and no free wait can be longer.
+
+**Measure the ceiling first** (`lab/ideal.cpp`, `lab/caps.cpp`): keep the minutes and visits of a board, let every square stand in either
+group, and anneal. This tells in a minute whether a kind of tour can beat the record at all.
+
+| Kind of tour | Best found | Ceiling | |
+|---|---|---|---|
+| Record family, 3f3f0f0f0f0f0300 | 10,283 | 10,309 | nearly exhausted: moving one or two squares to the other group, or up to three more visits, change nothing |
+| Family 3f3f3f0f0f030300 (dances on f6 and e6) | 10,237 | 10,374 | most room; boards of 885 minutes at jump 53, but 15 squares from a good grouping |
+| Family 3f3f1f0f0f070300 (dances on c3 and e6) | 10,224 | 10,364 | boards of 881 minutes at jump 48, 20 squares away |
+| Dances with one or two breaks | 10,226 | 10,310 | |
+| Climb to d8 instead of f8 (21 to 23 moves) | 10,010 | 10,040 | |
+| Climbs to g5 and g6 (new) | 9,345, 9,425 | 9,400, 9,570 | cost too many useful visits |
+| Dance of 31 squares that ends on g8, f8 climb | 9,745 | 10,260 | the walk needs g8 |
+| Dance that ends a knight move from h8 (f7, g6) | 10,049 | about 10,180 | |
+
+**Other checks without a gain:** boards with a deeper floor (10,121 after 12 minutes), single waits of up to 15 levels, all 65,536 splits of
+the starting heights (9,972: the few squares that leave their level matter), 150 families for each of 8,700 boards, and a walk search that
+keeps more ways (1,195 best boards). `lab/climbs.cpp`, which keeps room for every plan, finds no climb below level -5 that is worth its moves.
+
+**Other ways between the same waits** (`src/reroute.h`, `lab/reroute.cpp`, option `--reroute`): the heights of a board depend only on the
+waits. Between two waits the knight can often take other squares, which leaves other visits for later. The beams keep at most 30 such
+variants per position. Trying all of them raised 286 of 522 efficient lines, often by 131 minutes (10,032 to 10,163).
+
 ## Training
 
 Run from the repo root. Each run directory gets `log.txt`, `log.csv`, `best_overall.txt` (the

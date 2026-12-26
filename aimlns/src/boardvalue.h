@@ -45,7 +45,9 @@ static bool readBoard(const State& s, Board& b) {
 }
 
 // quick tests that rule out most families for a board
-static inline bool h8Fits(const Board& b, const Families::Family& f) { return f.lastUp != b.h8low || b.visits[0] > 0; }
+static inline bool h8Fits(const Board& b, const Families::Family& f) {
+  return f.end == 3 || f.lastUp != b.h8low || b.visits[0] > 0;
+}
 // a family is out of the question if it loses more than this; early sits of the dance explain a loss
 static inline float mostLoss(const Board& b) { return 450 + 240 * PC(b.out); }
 static inline float roughLoss(const Board& b, const Families::Family& f) {
@@ -112,7 +114,8 @@ static float predict(Walk& w, const Families& F, const State& s, const Board& b,
     int q = __builtin_ctzll(t);
     same += (((q % 8 + q / 8) & 1) == colour) != (f.flip >> q & 1) && s.z[63 - q] == b.up;
   }
-  return DANCE + b.minute + w.best - 4 * (same - 7);
+  const float ending = f.end == 3 && f.lastUp == b.h8low ? Families::SAME_GROUP : 0;
+  return DANCE + b.minute + w.best - 4 * (same - 7) - ending;
 }
 
 // Plays the walk that `predict` found, then the dance along the best paths of the family. Returns the minutes of the
@@ -148,7 +151,7 @@ static int playExact(Walk& w, const Families& F, const State& board, int family,
     State u = s;
     vector<Move> m;
     auto go = [&](int to) {  // wait as long as the jump allows
-      int depth = u.z[u.pos] - u.z[to] + (jumpType[u.pos][to] == 1 ? 2 : 1);
+      int depth = u.z[u.pos] - u.z[to] + (jumpType[u.pos][to] == 1 ? 2 : jumpType[u.pos][to] == 2 ? 1 : 0);
       if (depth < 0 || depth > 8 || !step(u, depth, to, t)) return false;
       m.push_back({t.T - u.T, to});
       u = t;
