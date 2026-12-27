@@ -63,10 +63,11 @@ struct Lab {
       const u64 gone = s.gone >= 0 ? 1ULL << s.gone : 0;
       for (u64 t = w.enter & ~gone; t; t &= t - 1) x.row[x.n++] = w.rowOf(s, __builtin_ctzll(t));
       x.row[x.n++] = WalkNet::place(s.pos, s.offset, s.swapped, s.waited);
+      if (s.stray) x.row[x.n++] = WalkNet::stray(s.strayAt, s.stray);
       s.parent = -1;
       s.act = 0;
       double best = w.search({s}, narrow, 1);
-      double y = best < -1e8 ? -900 : best + w.loss + w.fixedLoss - s.value - (s.swapped ? 0 : w.swapAhead);
+      double y = best < -1e8 ? -900 : best + w.loss + w.fixedLoss - s.value - w.known(s);
       x.y = max(-900.0, y) / 100;
       result.push_back(x);
     }
@@ -83,7 +84,7 @@ struct Lab {
   }
   static bool same(const Walk::Pos& a, const Walk::Pos& b) {
     return a.v0 == b.v0 && a.v1 == b.v1 && a.w0 == b.w0 && a.w1 == b.w1 && a.pos == b.pos && a.offset == b.offset &&
-           a.swapped == b.swapped && a.waited == b.waited && a.gone == b.gone && a.kind == b.kind;
+           a.swapped == b.swapped && a.waited == b.waited && a.gone == b.gone && a.kind == b.kind && a.stray == b.stray && a.strayAt == b.strayAt;
   }
   static Rival rival(const Walk& w, const Walk::Pos& s, float weight) {
     Rival x;
@@ -91,7 +92,8 @@ struct Lab {
     const u64 gone = s.gone >= 0 ? 1ULL << s.gone : 0;
     for (u64 t = w.enter & ~gone; t; t &= t - 1) x.row[x.n++] = w.rowOf(s, __builtin_ctzll(t));
     x.row[x.n++] = WalkNet::place(s.pos, s.offset, s.swapped, s.waited);
-    x.known = (s.value + (s.swapped ? 0 : w.swapAhead)) / 100;
+    if (s.stray) x.row[x.n++] = WalkNet::stray(s.strayAt, s.stray);
+    x.known = (s.value + w.known(s)) / 100;
     x.weight = weight;
     return x;
   }
@@ -135,7 +137,7 @@ struct Lab {
         const auto& s = next[o.second];
         bool twice = false;
         for (auto& k : kept) twice |= same(s, k);
-        if (twice || sameWaits[{s.w0, s.w1, s.offset + 4 * s.swapped + 8 * (s.gone + 1)}]++ >= perWaits) continue;
+        if (twice || sameWaits[{s.w0, s.w1, s.offset + 4 * s.swapped + 8 * (s.gone + 1) + 1024 * s.stray}]++ >= perWaits) continue;
         in |= same(s, path[l + 1]);
         kept.push_back(s);
       }

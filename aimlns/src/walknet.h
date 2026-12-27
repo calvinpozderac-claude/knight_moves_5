@@ -6,7 +6,7 @@
 #include "simd.h"
 
 struct WalkNet {
-  static const int D1 = 64, D2 = 16, TYPES = 14, ROWS = 64 * TYPES * 2 * 16 + 64 * 8;
+  static const int D1 = 64, D2 = 16, TYPES = 14, STRAY = 64 * TYPES * 2 * 16 + 64 * 8, ROWS = STRAY + 128;
   float b1[D1], w2[D2][D1], b2[D2], w3[D2], b3 = 0;
   vector<float> rows = vector<float>((size_t)ROWS * D1);
   alignas(64) float byColumn[D1][D2];  // w2 transposed, see finish()
@@ -23,6 +23,8 @@ struct WalkNet {
   static int place(int pos, int offset, int swapped, int waited) {
     return 64 * TYPES * 2 * 16 + pos * 8 + (offset - 1) * 4 + swapped * 2 + waited;
   }
+  // square left behind by an exchange, and how far above the upper group it stands (1 or 2)
+  static int stray(int at, int levels) { return STRAY + at * 2 + levels - 1; }
   void add(float* a, int r) const { addTo(a, &rows[(size_t)r * D1], D1); }
   void sub(float* a, int r) const { subFrom(a, &rows[(size_t)r * D1], D1); }
   float out(const float* a) const { return lastLayers<D1, D2>(a, &byColumn[0][0], b2, w3, b3) * 100; }

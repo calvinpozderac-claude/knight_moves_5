@@ -124,7 +124,9 @@ Since 2026-12-24 only **gt** is required; every record below passes both anyway.
 
 | Tour | Minutes | How it was found |
 |---|---|---|
-| `data/tours/rules_10295.txt` | **10,295** | `aimlns boards` with re-routing, only for the dance family with the highest ceiling (2026-12-26, 21 minutes; see "Many short experiments around 10,283"): F = 196, R = 380, Ψ = 3,050; 182 moves, 145 waits, 11 free sinks. Dances on f6 and e6 instead of c3 and d3 |
+| `data/tours/rules_10366.txt` | **10,366** | The same search with a more general walk: the square that a group swap leaves behind may be fetched later, after useful waits (2026-12-26, 2 minutes; see "Fetching the stranded square later"). 186 moves, 147 waits, 9 free sinks |
+| `data/tours/rules_10306.txt` | 10,306 | First tour with a late fetch, on a board that the old walk search had rated at 10,172. 187 moves, 10 free sinks |
+| `data/tours/rules_10295.txt` | 10,295 | `aimlns boards` with re-routing, only for the dance family with the highest ceiling (2026-12-26, 21 minutes; see "Many short experiments around 10,283"): F = 196, R = 380, Ψ = 3,050; 182 moves, 145 waits, 11 free sinks. Dances on f6 and e6 instead of c3 and d3 |
 | `data/tours/rules_10283.txt` | 10,283 | A second Claude session in the cloud (2026-12-25, `aimlns boards`, two slow cores; see "Boards and walks"): F = 196, R = 364, Ψ = 3,046; 186 moves, 13 free sinks. Same 30 dance squares as 10,096, but the dance starts in the a2 corner |
 | `data/tours/rules_10096.txt` | 10,096 | Evolution of gathering paths with exact scoring (2026-12-25/26, see "Exact merge and dance search"): F = 193, R = 355, Ψ = 3,032; 184 moves |
 | `data/tours/rules_10085.txt`, `rules_10086.txt` | 10,085, 10,086 | Exact dance solver (`src/dance.cpp`) on merges the beams had finished 4 minutes shorter; then the same dance square may swap the groups twice |
@@ -785,6 +787,20 @@ waits. Between two waits the knight can often take other squares, which leaves o
 variants per position. Trying all of them raised 286 of 522 efficient lines, often by 131 minutes (10,032 to 10,163), but the lines that were
 already best (10,220 and more) hardly gained: 4 of 50, the most 23 minutes. `lab/profile.cpp` also changes one to three of the waiting squares: no gain for
 the 40 best lines.
+
+### Fetching the stranded square later: 10,306 and 10,366 (2026-12-26)
+
+The search had stopped at 10,295 because every search judged boards by the same walk, and that walk was too narrow. Once per walk the
+two groups swap roles, and the knight's opposite square is left behind one level too high. The walk search fetched it at once, over two or
+more squares without a wait. It can also wait: after one useful wait of each group the square stands two levels above the upper group and its
+partner two below, so a wait of two levels there still brings both back (`LATER` in `aimlns/src/walk.h`).
+
+- 766 of the 2,400 best boards became better, one of them from 10,172 to **10,306**.
+- The network that ranks positions of the walk had never seen this: only 11 % of the best walks survived a narrow search. After one round of
+  tuning (`walklab rank` + `tune`, 6 minutes) the next search found **10,366** within two minutes.
+- How it was found: a list of everything the walk search does not allow, each point tested on its own. Without a gain: three swaps instead of
+  one (no complete walk at all on the record board, `src/mitm3.cpp`), swaps and dance starts with the groups 2 apart (11 of 2,400
+  boards), passing over dance squares that are used late.
 
 ## Training
 
