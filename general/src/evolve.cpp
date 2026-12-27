@@ -18,8 +18,9 @@ namespace fs = std::filesystem;
 struct Args {
   string out, net;
   vector<string> start;
-  int threads = 24, low = 40, high = 400, boot = 300, pool = 60, niche = 4, stall = 1500, first = 24, free = 12;
+  int threads = 24, low = 40, high = 400, boot = 300, pool = 60, niche = 4, stall = 1500, first = 24, free = 20;
   double hours = 1, lessons = .25, mainShare = .3, noise = .15, alike = .15, wild = .15, whim = .15, slope = 12, wide = 100;
+  int early = 2500;    // until some tour is that long, every island works for itself and without the network
   int themes = 9000;   // islands get handicaps once a tour is that long
   u64 seed = 1;
   bool frozen = false;
@@ -35,6 +36,9 @@ struct Population {
   unordered_set<u64> seen;
   mutex mu;
   int limit, perNiche, first;
+  // No tour gets long unless h8 comes down, and it only sinks while the knight waits level with it. Tours that wait near the bottom and never
+  // touch h8 have more minutes at first and lead nowhere. So a level that h8 has sunk counts as 60 minutes at first, and less the longer the tour.
+  static inline int early = 0;
   double wide = 0;   // how many minutes behind the best a kind of tour still gets a good share of the tries
   static u64 idOf(const Line& l) {
     u64 h = 0x1234567;
@@ -55,19 +59,20 @@ struct Population {
     u64 squares = 0;
     for (int q = 0; q < 64; q++) if (levels[q] >= 8) squares |= bit(q);
     x.niche = mum(key(at, heightsKey(at)), squares | 1);
+    x.l.worth = l.T < early ? l.T + (int)(60. * min<int>(35, s.back().down) * (1 - (double)l.T / early)) : l.T;
     int mine = 0;
     size_t worst = all.size();
     for (size_t i = 0; i < all.size(); i++)
       if (all[i].niche == x.niche) mine++, worst = i;
     if (mine >= perNiche) {
-      if (all[worst].l.T >= l.T) return false;
+      if (all[worst].l.worth >= x.l.worth) return false;
       all.erase(all.begin() + worst);
     } else if ((int)all.size() >= limit) {
-      if (all.back().l.T >= l.T) return false;
+      if (all.back().l.worth >= x.l.worth) return false;
       all.pop_back();
     }
     seen.insert(x.id);
-    all.insert(upper_bound(all.begin(), all.end(), x, [](const Member& a, const Member& b) { return a.l.T > b.l.T; }), x);
+    all.insert(upper_bound(all.begin(), all.end(), x, [](const Member& a, const Member& b) { return a.l.worth > b.l.worth; }), x);
     return true;
   }
   bool pick(u64& r, double slope, Line& l) {
@@ -84,6 +89,7 @@ struct Population {
     return true;
   }
   int best() { lock_guard<mutex> g(mu); return all.empty() ? 0 : all[0].l.T; }
+  int worth() { lock_guard<mutex> g(mu); return all.empty() ? 0 : all[0].l.worth; }
   int size() { lock_guard<mutex> g(mu); return all.size(); }
 };
 
@@ -218,13 +224,14 @@ static void work(int id) {
     Settings p;
     p.seed = rng(r), p.free = A.free, p.alike = A.alike;
     p.width = A.low * exp(uniform(r) * log((double)A.high / A.low));
-    const bool main = uniform(r) < A.mainShare && mainPop->size() > 0;
+    const bool early = bestTour.T < A.early, blind = n->power <= 0;   // early: the network would only make all islands alike
+    const bool main = !early && uniform(r) < A.mainShare && mainPop->size() > 0;
     Population& pop = main ? *mainPop : *mine.pop;
-    if (!A.frozen && uniform(r) < A.lessons && (n->power > 0 || mine.pop->size() >= 3)) {   // a lesson
+    if (!A.frozen && uniform(r) < (early ? A.lessons * .3 : A.lessons) && (!early || mine.pop->size() >= 3)) {   // a lesson
       if (!pop.pick(r, A.slope, line)) continue;
       replay(line.m, states);
       const int cut = rng(r) % max<size_t>(1, line.m.size() - 2);
-      p.width = 60 * exp(uniform(r) * log(6.)), p.plain = n->power <= 0;
+      p.width = 60 * exp(uniform(r) * log(6.)), p.plain = early || blind;
       p.last = min(MOST, cut + 24 + (int)(rng(r) % 60));
       beam.run(*n, p, line, states, cut, &lessons);
       if (lessons.size() >= 1500) taught += lessons.size(), hand(lessons, "lessons", id);
@@ -243,9 +250,9 @@ static void work(int id) {
       if (!main && mine.kind == 1) p.whim = mine.whim, p.whimSeed = mine.whimSeed;
       if (!main && mine.kind == 2) p.known = mine.off.get(), p.offFrom = mine.offFrom, p.offTo = mine.offTo;
       if (uniform(r) < .5) p.noise = A.noise * uniform(r);
-      if (nothing || (at == 0 && n->power > 0)) {   // from the very start
+      if (nothing || (at == 0 && !early && !blind) || (early && uniform(r) < .1)) {   // from the very start
         line = none, states.assign(1, startPos()), at = 0;
-        if (n->power <= 0) p.plain = true, p.noise = 2 + 4 * uniform(r), p.width = A.boot;
+        if (early || blind) p.plain = true, p.noise = 2 + 4 * uniform(r), p.width = A.boot, p.minutes = .1, p.gap = .5, p.whim = 0;
         fresh++;
       } else {
         if (!pop.pick(r, A.slope, line)) continue;
@@ -254,20 +261,20 @@ static void work(int id) {
         if (at == 0) at = 1 + rng(r) % 10;
         cut = min(len - 2, (int)((at - 1 + uniform(r)) * len / 10));
         p.keep = as == 1 || as == 4, p.leave = as == 2;
-        if (n->power <= 0 || bestTour.T < 2500 || uniform(r) < A.wild * max(.02, 1 - bestTour.T / 6000.)) {   // a plain score with random weights, for other ideas than the network's
+        if (early || blind || uniform(r) < A.wild * max(.02, 1 - bestTour.T / 6000.)) {   // a plain score with random weights, for other ideas than the network's
           p.plain = true, p.minutes = 1, p.whim = 0;
           p.gap = .03 * exp(uniform(r) * log(30.)), p.noise = .2 * exp(uniform(r) * log(20.));
           p.width = 300 * exp(uniform(r) * log(15.));
+          if (early) p.deep = uniform(r) < .3 ? 0 : .1 * exp(uniform(r) * log(20.));
         }
       }
       beam.run(*n, p, line, states, cut, nullptr, A.frozen ? nullptr : &outcomes);
       if (outcomes.size() >= 4000) hand(outcomes, "outcomes", id);
       tries++;
-      bool better = false;
+      const int before = main ? 0 : mine.pop->worth();
       double gained = 0;
       for (size_t k = 0; k < min<size_t>(3, beam.found.size()); k++) {
         const Line l = beam.tour(beam.found[k], line);
-        if (l.T > (main ? 0 : mine.best)) better = !main;
         if (l.T > bestTour.T) newBest(l, main ? "main population" : "island " + to_string(mine.number));
         const int top = main ? mainPop->best() : mine.best;
         if (pop.add(l)) gained += l.T > top ? 1 : .2 * exp((l.T - top) / 5.);   // new tours close to the best count a little
@@ -275,10 +282,10 @@ static void work(int id) {
       if (!p.plain) where.add(at, beam.scored, gained), how.add(as, beam.scored, gained), wide.add(size, beam.scored, gained);
       if (!main) {
         mine.best = mine.pop->best();
-        mine.since = better ? 0 : mine.since + 1;
-        if (n->power > 0 && mine.since > A.stall) {   // the island stands still
+        mine.since = mine.pop->worth() > before ? 0 : mine.since + 1;
+        if (mine.since > (early ? 600 : A.stall)) {   // the island stands still
           say("island " + to_string(mine.number) + " ends at " + to_string(mine.best) + " after " + to_string((int)((seconds() - mine.born) / 60)) + " min, " + mine.text());
-          for (auto& x : mine.pop->all) mainPop->add(x.l);
+          if (!early) for (auto& x : mine.pop->all) mainPop->add(x.l);
           static atomic<int> count{0};
           lock_guard<mutex> g(islandMu);
           mine.pop = freshPopulation(), mine.number = A.threads + ++count, mine.since = mine.best = 0, mine.born = seconds();
@@ -376,6 +383,7 @@ int main(int argc, char** argv) {
     return true;
   };
   if (!A.net.empty() && !reload(A.net)) { cerr << "cannot read " << A.net << "\n"; return 1; }
+  Population::early = A.early;
   mainPop = freshPopulation();
   mainPop->limit = A.pool * 10, mainPop->wide = A.wide;
   for (auto& f : A.start)

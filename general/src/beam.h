@@ -7,13 +7,13 @@ struct Settings {
   int width = 200;
   float noise = 0;       // chance in the scores, in units of 100 minutes
   float alike = .15f;    // largest share of the beam with the same heights
-  int free = 12;         // longest wait before a jump inside the group
+  int free = 20;         // longest wait before a jump inside the group
   u64 seed = 1;
   bool keep = false;     // the positions of the line stay in the beam at every jump, so all ways to leave it are searched at once
   bool leave = false;    // the first move must not be the line's
   int last = MOST;       // stop after so many jumps
   bool plain = false;    // no network: a plain score that only counts minutes and the levels between the knight and h8
-  float minutes = .1f, gap = .5f;   // what 100 minutes and one of these levels are worth there
+  float minutes = .1f, gap = .5f, deep = 0;   // what 100 minutes, one of these levels, and a level that h8 has sunk are worth there
   const vector<u64>* known = nullptr;   // sorted keys of heights that good tours go through, and the jumps at which this run must keep off them
   int offFrom = 0, offTo = 0;
   u64 whimSeed = 0;      // 0: other whims in every run
@@ -211,7 +211,7 @@ struct Beam {
         sc = T * .01f + net.eval(acc, x.q, n + 1);
       } else {
         const int up = s.h[63] + (s.p == 0 && s.h[63] ? x.d : 0) - (m >> 63 & 1 ? x.d : 0) - heightAfter(s, m, x.d, x.q);
-        sc = T * .01f * p.minutes - p.gap * abs(up);
+        sc = T * .01f * p.minutes - p.gap * abs(up) + p.deep * (s.down + (m >> 63 & 1 ? x.d : 0));
       }
       scored++;
       sc += s.extra + whims(s.p, x);

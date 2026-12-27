@@ -35,6 +35,7 @@ struct alignas(64) Pos {
   int T;       // minutes so far
   float extra;  // what the whims of this run add to its scores so far
   u8 p, n;     // the knight's square; jumps so far
+  i8 down;     // levels that h8 has sunk so far
 };
 
 static inline u64 bit(int q) { return 1ULL << q; }
@@ -83,6 +84,7 @@ static inline void play(const Pos& s, u64 m, int d, int q, Pos& o) {
   if (d && (m >> q & 1) && !o.open) o.open = m;                     // a jump inside the group fixes nothing
   o.T = s.T + PC(m) * d;
   o.p = q, o.n = s.n + 1, o.extra = s.extra;
+  o.down = s.down + (m >> 63 & 1 ? d : s.p == 0 && s.h[63] ? -d : 0);
 }
 
 static inline Pos startPos() {
@@ -147,6 +149,7 @@ static string nm(int q) { return string() + (char)('a' + q % 8) + (char)('1' + q
 struct Line {  // a complete tour
   vector<Move> m;
   int T = 0;
+  int worth = 0;  // what it is ranked by, see Population
 };
 // plays a line; states[k] is the position after k jumps. False if a move is illegal.
 static inline bool replay(const vector<Move>& m, vector<Pos>& states) {
@@ -166,8 +169,8 @@ static inline string text(const Line& l) {
   for (size_t k = 0; k < l.m.size(); k++) r += (k ? ", (" : "(") + to_string(s[k + 1].T - s[k].T) + ", " + nm(l.m[k].q) + ")";
   return r;
 }
-// a tour in the puzzle's form, "(minutes, square), ..."; false if it is no legal tour in whole levels
-static inline bool parse(const string& t, Line& l) {
+// a tour in the puzzle's form, "(minutes, square), ..."; false if it is no legal tour in whole levels. part: its beginning will do
+static inline bool parse(const string& t, Line& l, bool part = false) {
   l.m.clear();
   Pos s = startPos(), o;
   for (size_t i = t.find('('); i != string::npos; i = t.find('(', i + 1)) {
@@ -183,7 +186,7 @@ static inline bool parse(const string& t, Line& l) {
     if (q == 63) break;
   }
   l.T = s.T;
-  return s.p == 63 && !s.open;
+  return part || (s.p == 63 && !s.open);
 }
 static inline vector<Line> readTours(const string& fn, size_t most = SIZE_MAX) {
   vector<Line> r;

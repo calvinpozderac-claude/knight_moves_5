@@ -3,6 +3,8 @@
 //   probe keep NET FILE.. [--width 100,300] how often a beam that starts on a tour still holds it 20 jumps later and at the end
 //   probe speed NET FILE                    positions per second on one thread
 //   probe wide NET FILE --width 100000 [--runs 8] [--whim .2] [--noise .1] [--cut 0]    one wide beam per run, from the start or from a cut of the first tour
+//   probe finish NET FILE --width 300 --out OUT [--least 10300]    plays openings to the end: rows of FILE end with the moves of an opening;
+//                                           OUT gets every tour of `least` minutes or more
 #include "beam.h"
 #include <atomic>
 #include <mutex>
@@ -30,7 +32,7 @@ int main(int argc, char** argv) {
   if (!net.load(argv[2])) { cerr << "cannot read " << argv[2] << "\n"; return 1; }
   vector<int> widths = {100, 300, 1000};
   vector<string> files;
-  int most = 1000, threads = 12, runs = 8, cut = 0;
+  int most = 1000, threads = 12, runs = 8, cut = 0, least = 10300;
   double whim = 0, noise = 0, alike = .15;
   string out;
   for (int i = 3; i < argc; i++) {
@@ -42,11 +44,64 @@ int main(int argc, char** argv) {
     else if (string(argv[i]) == "--threads") threads = stoi(argv[++i]);
     else if (string(argv[i]) == "--runs") runs = stoi(argv[++i]);
     else if (string(argv[i]) == "--cut") cut = stoi(argv[++i]);
+    else if (string(argv[i]) == "--least") least = stoi(argv[++i]);
     else if (string(argv[i]) == "--whim") whim = stod(argv[++i]);
     else if (string(argv[i]) == "--noise") noise = stod(argv[++i]);
     else if (string(argv[i]) == "--alike") alike = stod(argv[++i]);
     else if (string(argv[i]) == "--out") out = argv[++i];
     else files.push_back(argv[i]);
+  }
+  if (what == "finish") {
+    vector<Line> open;
+    unordered_set<u64> seen;
+    vector<Pos> s;
+    long rows = 0;
+    for (auto& f : files) {
+      ifstream in(f);
+      for (string t; getline(in, t);) {
+        Line l;
+        const size_t at = t.find('(');
+        if (at == string::npos || !parse(t.substr(at), l, true) || l.m.empty() || l.m.back().q == 63) continue;
+        rows++;
+        replay(l.m, s);
+        if (seen.insert(key(s.back(), heightsKey(s.back()))).second) open.push_back(l);
+      }
+    }
+    printf("%ld openings, %zu different positions\n", rows, open.size());
+    fflush(stdout);
+    atomic<size_t> next{0};
+    mutex mu;
+    map<int, int, greater<int>> count;
+    int best = 0;
+    const double t0 = seconds();
+    vector<thread> th;
+    for (int k = 0; k < threads; k++)
+      th.emplace_back([&, k] {
+        this_thread::sleep_for(chrono::seconds(k));
+        Beam b;
+        vector<Pos> s;
+        for (size_t i; (i = next++) < open.size();) {
+          replay(open[i].m, s);
+          Settings p;
+          p.width = widths[0], p.seed = i + 1;
+          b.run(net, p, open[i], s, open[i].m.size());
+          lock_guard<mutex> g(mu);
+          if (!b.found.empty()) {
+            const Line l = b.tour(b.found[0], open[i]);
+            count[l.T / 25 * 25]++;
+            if (l.T > best) best = l.T, printf("best %d from opening %zu (%zu jumps)\n", best, i, open[i].m.size()), fflush(stdout);
+            if (l.T >= least && !out.empty()) ofstream(out, ios::app) << text(l) << "\n";
+          }
+          if (i % 5000 == 4999) {
+            printf("%zu done, %.1f min:", i + 1, (seconds() - t0) / 60);
+            int n = 0;
+            for (auto& [v, c] : count) if (n++ < 9) printf(" %d+: %d", v, c);
+            printf("\n"), fflush(stdout);
+          }
+        }
+      });
+    for (auto& t : th) t.join();
+    return 0;
   }
   vector<Line> lines;
   for (auto& f : files)

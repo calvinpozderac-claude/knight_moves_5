@@ -8,6 +8,7 @@ MEM=20G; if [ "${1:-}" = "--mem" ]; then MEM=$2; shift 2; fi
 mkdir -p runs/gov
 # 12 of the 16 cores (24 threads), six on each chiplet of the 9950X: never more than 75 % of the machine, and an even heat load.
 # With all threads on one chiplet its sensor (Tccd) reached 92 C while Tctl still read 84.
+# Small jobs: KM5_CPUS=8-13,24-29 keeps them on the second chiplet; left alone, Linux puts them all on the first one, which gets too hot.
 CPUS=${KM5_CPUS:-0-5,8-13,16-21,24-29}; [ "$(nproc --all)" -ge 32 ] || CPUS=0-$(($(nproc --all) - 1))
 systemctl --user start km5.slice
 # the limit for all jobs together; --mem is the one for this job

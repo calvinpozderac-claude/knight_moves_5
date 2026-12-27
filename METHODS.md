@@ -39,6 +39,9 @@ What carried over from one method to the next:
   weighted towards the good ones) and from *lessons* (where a beam that follows a good tour would have lost it, and to what).
 - **Evolution** (`src/evolve.cpp`): each thread has an island, a population of tours that began from the empty board. A try cuts a tour at some jump and lets a
   beam run from there to h8, or starts from nothing. Which cuts, widths and tricks get the time is decided by what has paid so far.
+- **The start**: before the first tour of 2,500 minutes there is nothing to learn from. The beams then use a plain score (minutes, distance to the height of h8, how
+  far h8 has sunk), and every island works for itself. Without the credit for lowering h8, tours that wait near the bottom crowd out all others; no tour gets
+  long unless h8 comes down, and it only sinks while the knight waits level with it.
 - **Exploration**: runs with random likes and dislikes of squares; runs that must keep off all known ways for some jumps; islands that live with such a handicap
   from birth to end.
 
@@ -55,7 +58,13 @@ until other fractions add up to a whole one, and the opposite points of these wa
 
 ## What comes next
 
-1. **General search, seeded** with all known tours, islands with handicaps (running).
-2. **General search from nothing**, several independent runs, then crossed with each other (first one running).
-3. **Exact search over all merges** for every known board (running). So far each board it has finished has no tour longer than the record in its model.
-4. **Half levels** in the general search, to test the one thing it still leaves out.
+1. **A campaign over kinds of tours** (`general/campaign.sh`, running): 44 kinds are known, by the squares they dance on. Each of the best 30 gets a run of its own
+   with a fresh network, so that no kind is pulled towards the record's kind. The first one had already risen from 10,301 to 10,318 on the side.
+2. **General search from nothing** (running), then several independent runs crossed with each other.
+3. **Exact search over all merges** for every known board (`aimlns/plans/merges.py`, running). Eight searches on six boards are finished so far, five of
+   them for the next step of 65 minutes: no tour longer than the record in that model.
+4. **All of them together**: one long run that begins with the best tours of every kind, islands with handicaps.
+5. **Half levels** in the general search, to test the one thing it still leaves out.
+
+What did not help so far: finishing 138,000 known openings again with the general search (none above 10,373); beams ten times wider with the same network;
+searching from any jump after the 52nd of the record.

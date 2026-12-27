@@ -60,9 +60,9 @@ def main():
             with open(a.log, 'a') as f:
                 f.write(line + '\n')
     setq(quota, temps(d))
-    kick = None
+    kick, changed = None, time.time()
     while True:
-        time.sleep(a.period)
+        time.sleep(min(a.period, 2))       # a few threads at full turbo on one chiplet can add 15 degrees within seconds
         if subprocess.run(['systemctl', '--user', 'is-active', '--quiet', a.unit]).returncode != 0:
             print('unit gone; exiting', flush=True)
             return
@@ -81,13 +81,13 @@ def main():
                 pass
         T = temps(d); t = max(T.get(1, 0), T.get(3, 0) - 4, T.get(4, 0) - 4)  # a chiplet can be hotter than the smoothed Tctl
         q = quota
-        if t > a.target + 1:
-            q = max(a.min, quota - a.step * (1 + int((t - a.target - 1) // 2)))
-        elif t < a.target - 2:
-            q = min(a.max, quota + a.step)
+        waited = time.time() - changed
+        if t > a.target + 9: q = quota // 2
+        elif t > a.target + 1 and (waited >= a.period or t > a.target + 4): q = quota - a.step * (1 + int((t - a.target - 1) // 2))
+        elif t < a.target - 2 and waited >= a.period: q = quota + a.step
         q = max(a.min, min(a.max, q))
         if q != quota:
-            quota = q
+            quota, changed = q, time.time()
             setq(quota, T)
 
 
