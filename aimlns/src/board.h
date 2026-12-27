@@ -157,6 +157,12 @@ static inline bool step(const State& s, int D, int q, State& o) {
   return true;
 }
 
+// What counts as a board, that is a position where all points stand on two levels: at least `group` points on each, at most `mids` between levels that are
+// 2 apart, and at most `above` points above them. From the environment, so that other limits can be tried quickly.
+struct BoardLimits {
+  static int read(const char* name, int usual) { const char* e = getenv(name); return e ? atoi(e) : usual; }
+  static inline const int group = read("BOARD_GROUP", 8), mids = read("BOARD_MIDS", 6), above = read("BOARD_ABOVE", 3);
+};
 // A key for two masks (for example the visits left on all squares, as bits 0 and 1 of a count) and more. A plain sum or exclusive or of products is not good
 // enough: a difference in the top bits of a mask only reaches the top bits of its product. Until 2026-12-27 one and two visits left on g8 (bit 62) had the
 // same key for half of all patterns, on f8 for one in eight.

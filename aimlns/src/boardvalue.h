@@ -16,13 +16,14 @@ struct Board {
 static bool twoLevels(const int16_t* z, int& up, int& low) {
   low = *min_element(z, z + 64);
   int n0 = PC(atLevel(z, low)), n1 = PC(atLevel(z, low + 1)), n2 = PC(atLevel(z, low + 2));
-  if (n2 >= 8 && n1 <= 6)
+  const int g = BoardLimits::group;
+  if (n2 >= g && n1 <= BoardLimits::mids)
     up = low + 2;
-  else if (n2 == 0 && n1 >= 8)
+  else if (n2 == 0 && n1 >= g)
     up = low + 1;
   else
     return false;
-  return n0 >= 8 && n0 + n1 + n2 >= 50;  // the others are out of play
+  return n0 >= g && n0 + n1 + n2 >= 50;  // the others are out of play
 }
 
 static bool readBoard(const State& s, Board& b) {

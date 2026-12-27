@@ -36,6 +36,7 @@ int main(int argc, char** argv) {
                       // one line for all with the same heights; lab/reroute.cpp then looks for ways that leave the right visits
   int byLook = 0;   // 1: rank by minutes + look ahead only, for positions the second network was not trained for
   int census = 0;   // so many boards of every rank band (by the guess of the board network) are played with width 300, to see what the ranking hides
+  string lessonFile;  // the boards of the census with their values (width 300) as lessons for the board network, see lab/valuetrain.cpp
   int full = 0;     // 1: every one of the `walks` boards of a jump gets a walk search of width 300 at once, the best 3 % one of 2,500
   int through = 0;  // 1: boards are not the end, the beam goes on from them with all real moves
   int cut = 999, keep = 3, shape = 30, last = 60, walks = 60000, threads = 24, breaks = 0, collectFrom = 38;
@@ -65,6 +66,7 @@ int main(int argc, char** argv) {
     else if (a == "--through") through = stoi(v);
     else if (a == "--census") census = stoi(v);
     else if (a == "--full") full = stoi(v);
+    else if (a == "--lessons") lessonFile = v;
     else if (a == "--merit") merit = stof(v);
     else if (a == "--deepest") deepest = stoi(v);
     else if (a == "--open") openDepth = stoi(v), openTotal = 2 * openDepth;
@@ -366,6 +368,21 @@ int main(int argc, char** argv) {
               }
             }
           });
+          if (!lessonFile.empty()) {
+            ofstream f(lessonFile, ios::binary | ios::app);
+            for (size_t i = 0; i < n; i++) {
+              const Pick& y = bs[lo + (hi - lo) * i / n];
+              Board x;
+              readBoard(cur[y.second], x);
+              const auto& g = F.list[y.family];
+              Sample z;
+              memset(&z, 0, sizeof z);
+              memcpy(z.code, x.code, 64);
+              z.squares = g.squares, z.flip = g.flip, z.last = g.last, z.pos = x.pos, z.offset = x.up - x.low, z.breaks = g.breaks;
+              z.y = max(-1500.f, v[i] - x.minute - DANCE) / 300;
+              f.write((const char*)&z, sizeof z);
+            }
+          }
           double lost = 0; int lostN = 0; for (size_t i = 0; i < n; i++) if (v[i] > 9900) lost += v[i] - max(9000.f, narrow[i]), lostN++;
           vector<float> z = v; sort(z.rbegin(), z.rend());
           int a1 = 0, a2 = 0, a3 = 0; for (float x : z) a1 += x >= 10000, a2 += x >= 10200, a3 += x >= 10300;

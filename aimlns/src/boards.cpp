@@ -107,9 +107,13 @@ struct Search {
   string only;              // the same for a list of families, for example 3f3f0f0f0f0f0300/4040000:f8,...
   unordered_set<int> onlyFamilies;
   string without;       // sets of dance squares that no pool takes, with all their breaks, to see what else there is: 3f3f3f0f0f030300,...
+  // Share of the time for fair lessons: boards that the beams met, picked at random and played with width 300. Then the network that judges boards learns
+  // from these and from other searches of that width, no more from the narrow ones, which are 100 to 250 minutes too low for unusual boards. Measured on
+  // 18,000 boards of all ranks: error 84 minutes instead of 168, and 97 % instead of 71 % of the best boards come out on top.
+  float fairShare = 0;
   int openMost = 3;      // longest wait of the merge before a jump inside the sinking group
-  int leastSquares = 0;  // families with fewer dance squares are left out too
-  string freePair;       // squares, for example d4,d5: only families whose dance uses neither one of them nor its opposite
+  int leastSquares = 0, mostSquares = 31;  // families with fewer or more dance squares are left out too
+  string freePair;       // squares, for example d4,d5: only families whose dance uses neither one of them nor its opposite; d4+b1: neither pair
   vector<char> banned;  // by family
   bool isBanned(int family) const { return !banned.empty() && family < (int)banned.size() && banned[family]; }
   float leastMinutes = -1e9, mostMinutes = 1e9;  // the same for the minutes of a board, as if it had come at jump 47
@@ -1034,13 +1038,28 @@ struct Search {
         Board b;
         const double share = small ? 6. / max<size_t>(6, beam.imagined.size()) : 1;  // a small beam must not wait long
         for (auto& s : beam.imagined)
-          if (U() < share && readBoard(s, b)) learn(b, aim, judge(*walk, s, b, aim, w1));
+          if (fairShare <= 0 && U() < share && readBoard(s, b)) learn(b, aim, judge(*walk, s, b, aim, w1));
       }
       tries++;
       const double beamTime = seconds() - began;
       spend(0, began);
       double clock = seconds();
       const auto& found = beam.boards;
+      if (fairShare > 0) {
+        const double t0 = seconds();
+        static thread_local double spentFair = 0, began0 = t0;
+        for (int k = 0; k < 12 && spentFair < fairShare * (t0 - began0) + .2; k++) {
+          const bool imagined = p.look && !beam.imagined.empty() && U() < .3;
+          if (!imagined && found.empty()) break;
+          const State& s = imagined ? beam.imagined[rng(r) % beam.imagined.size()] : found[rng(r) % found.size()].s;
+          Board b;
+          const int f = U() < .7 ? aim : families[rng(r) % families.size()];
+          const double t1 = seconds();
+          if (readBoard(s, b) && h8Fits(b, F.list[f]) && roughLoss(b, F.list[f]) <= mostLoss(b)) learn(b, f, judge(*walk, s, b, f, w3));
+          spentFair += seconds() - t1;
+        }
+        spend(2, t0);
+      }
 
       // the network picks the boards worth a walk search
       struct Guess {
@@ -1151,10 +1170,11 @@ struct Search {
         auto& x = c[k];
         const State& s = found[x.board].s;
         readBoard(s, b);
+        bool fair = false;  // played with width w3 at least
         if (again[k]) {
           float v = judge(*walk, s, b, x.family, w2);
           const float rival = climb ? toBeat(x.family, s, found[x.board].j) : source;
-          if (v > rival - 60 && (kinds || v < bestTour - 100)) v = max(v, judge(*walk, s, b, x.family, w3));
+          if (v > rival - 60 && (kinds || v < bestTour - 100)) v = max(v, judge(*walk, s, b, x.family, w3)), fair = true;
           if (v >= floor) {
             Line y{v, x.family, false, movesTo(beam, start, found[x.board].j, found[x.board].i)};
             if (v > floor + 150) play(*walk, s, y, origin);
@@ -1189,7 +1209,7 @@ struct Search {
           }
           x.value = max(x.value, v);
         }
-        learn(b, x.family, x.value);
+        if (fairShare <= 0 || fair) learn(b, x.family, x.value);
       }
       spend(2, clock), clock = seconds();
       // the same waits with other ways between them
@@ -1385,16 +1405,18 @@ struct Search {
       if (family < 0) say("unknown family " + x);
       if (family >= 0) onlyFamilies.insert(family);
     }
-    if (!without.empty() || leastSquares || !freePair.empty()) {
+    if (!without.empty() || leastSquares || mostSquares < 31 || !freePair.empty()) {
       stringstream sets(without);
       banned.assign(F.list.size(), 0);
       int n = 0;
       for (size_t k = 0; k < F.list.size(); k++) if (F.list[k].m < leastSquares) n++, banned[k] = 1;
+      for (size_t k = 0; k < F.list.size(); k++) if (F.list[k].m > mostSquares && !banned[k]) n++, banned[k] = 1;
       if (!freePair.empty())
         for (size_t k = 0; k < F.list.size(); k++) {
-          bool any = false;
-          for (size_t i = 0; i + 1 < freePair.size(); i += 3) { const int q = (freePair[i + 1] - '1') * 8 + freePair[i] - 'a'; any |= !(F.list[k].squares >> q & 1) && !(F.list[k].squares >> (63 - q) & 1); }
-          if (!any && !banned[k]) n++, banned[k] = 1;
+          int hits = 0;
+          for (size_t i = 0; i + 1 < freePair.size(); i += 3) { const int q = (freePair[i + 1] - '1') * 8 + freePair[i] - 'a'; hits += !(F.list[k].squares >> q & 1) && !(F.list[k].squares >> (63 - q) & 1); }
+          const int need = freePair.find('+') == string::npos ? 1 : (freePair.size() + 1) / 3;  // d5,d4: one of them; d5+b1: both
+          if (hits < need && !banned[k]) n++, banned[k] = 1;
         }
       for (string x; getline(sets, x, ',');)
         for (size_t k = 0; k < F.list.size(); k++) if (F.list[k].squares == strtoull(x.c_str(), nullptr, 16)) n += !banned[k], banned[k] = 1;
@@ -1535,10 +1557,14 @@ int main(int argc, char** argv) {
       s->without = v;
     else if (a == "--least-squares")
       s->leastSquares = stoi(v);
+    else if (a == "--most-squares")
+      s->mostSquares = stoi(v);
     else if (a == "--free-pair")
       s->freePair = v;
     else if (a == "--open")
       s->openMost = stoi(v);
+    else if (a == "--fair")
+      s->fairShare = stof(v);
     else if (a == "--fast")
       s->fast = stoi(v);
     else if (a == "--relax")

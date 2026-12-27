@@ -243,8 +243,9 @@ struct MergeBeam {
   static bool isBoard(const State& s) {
     const int low = *min_element(s.z, s.z + 64), at = s.z[s.pos] - low;
     const int n0 = PC(atLevel(s.z, low)), n1 = PC(atLevel(s.z, low + 1)), n2 = PC(atLevel(s.z, low + 2));
-    if (n0 + n1 + n2 < 64 || n0 < 8) return false;
-    return n2 ? n2 >= 8 && n1 <= 6 && (at == 0 || at == 2) : n1 >= 8;
+    const int g = BoardLimits::group;
+    if (n0 + n1 + n2 < 64 || n0 < g) return false;
+    return n2 ? n2 >= g && n1 <= BoardLimits::mids && (at == 0 || at == 2) : n1 >= g;
   }
   static void sink(const State& pp, u64 m, bool own, int D, int16_t* z) {
     memcpy(z, pp.z, 64 * sizeof(int16_t));
@@ -296,8 +297,9 @@ struct MergeBeam {
       const int low = *min_element(s.z, s.z + 64), at = s.z[s.pos] - low;
       const int n0 = PC(atLevel(s.z, low)), n1 = PC(atLevel(s.z, low + 1)), n2 = PC(atLevel(s.z, low + 2));
       const int above = 64 - n0 - n1 - n2;
-      if (above > 3 || n0 < 8) continue;
-      if (n2 >= 8 && n1 <= 6 ? at != 0 && at != 2 : n2 == 0 && n1 >= 8 ? at > 1 : true) continue;
+      const int g = BoardLimits::group;
+      if (above > BoardLimits::above || n0 < g) continue;
+      if (n2 >= g && n1 <= BoardLimits::mids ? at != 0 && at != 2 : n2 == 0 && n1 >= g ? at > 1 : true) continue;
       const int par = w.hs[j][i].par, before = par >= 0 ? w.before[par] : 0;
       w.kind[i] = 1 + above;
       if (before && before <= 1 + above) continue;

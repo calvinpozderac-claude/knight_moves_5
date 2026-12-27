@@ -272,6 +272,7 @@ int main(int argc, char** argv) {
   for (int k = 0; k < (int)F.list.size(); k++) if (F.list[k].lastUp && !F.list[k].breaks) longer.push_back(k);
   ofstream f;
   if (mode == "rank") f.open(out, ios::binary | ios::app);
+  const bool autoMix = num("auto", 0) > 0;  // --auto 1: two exchanges if the family needs an even number, else one, sometimes three
   vector<int> mix;  // --mix 3,5: numbers of exchanges, one of them at random for every walk
   { stringstream ss(text("mix", "")); for (string x; getline(ss, x, ',');) mix.push_back(stoi(x)); }
   mutex mu;
@@ -297,7 +298,8 @@ int main(int argc, char** argv) {
         u64 gone;
         Lab2::board(s, z, visits, gone);
         const bool h8low = z[63] == 0;
-        int e = !mix.empty() ? mix[rng(r) % mix.size()] : only ? only : most > 1 && rng(r) % 3 ? 2 + rng(r) % 2 : 1;
+        const bool even = F.list[family].end != 3 && h8low != !F.list[family].lastUp;  // the family needs an even number of exchanges on this board
+        int e = autoMix ? (even ? 2 : rng(r) % 6 ? 1 : 3) : !mix.empty() ? mix[rng(r) % mix.size()] : only ? only : most > 1 && rng(r) % 3 ? 2 + rng(r) % 2 : 1;
         if (e == 2 && family >= 0 && h8low == !F.list[family].lastUp) {  // the family needs an odd number: take the one of 31 squares that loses least of 40
           float low = 1e9;
           for (int k = 0; k < 40; k++) {

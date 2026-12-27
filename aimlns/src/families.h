@@ -40,6 +40,15 @@ struct Families {
   };
   vector<Path> paths;
   vector<Family> list;
+  // Shorter paths, for tests: FAMILY_LEAST=29 or 28 in the environment adds paths of so many squares. The pairs they leave out besides a1/h8 can swap the groups
+  // without a visit of the dance. FAMILY_FREE=d5,d4: every such path must leave out one of these squares and its opposite.
+  static inline const int least = getenv("FAMILY_LEAST") ? atoi(getenv("FAMILY_LEAST")) : 30;
+  static u32 freePairs() {
+    u32 r = 0;
+    const string t = getenv("FAMILY_FREE") ? getenv("FAMILY_FREE") : "";
+    for (size_t i = 0; i + 1 < t.size(); i += 3) r |= 1u << orb((t[i + 1] - '1') * 8 + t[i] - 'a');
+    return r;
+  }
   // Paths may also end a knight move away from h8, on f7 or g6 (option --knight-ends). Then h8 may stand in either
   // group: in the other one the last wait has 2 levels, in the same one it has none.
   bool knightEnds = false;
@@ -70,7 +79,7 @@ struct Families {
       f.end = jumpType[(int)f.last][63];
       f.lastUp = f.m % 2 == 1;  // the first square is always in the upper group
       for (int k = 0; k < 32; k++) f.choice[k] = f.squares >> k & 1 ? 0 : f.squares >> (63 - k) & 1 ? 1 : 2;
-      f.bonus = (f.m == 31 ? 83 : 0) - (f.end == 3 || f.m < 31 ? endLoss(f.end) : 0);
+      f.bonus = (f.m == 31 ? 83 : f.m < 30 ? -204 * (30 - f.m) : 0) - (f.end == 3 || f.m < 31 ? endLoss(f.end) : 0);
       // varied sample first: at most 25 paths for each first square
       u32 h = 12345;
       auto& id = g.second;
@@ -409,7 +418,8 @@ struct Families {
   int stack[32];
   // paths are built backwards from h8; gives up when the pairs that are left cannot all be reached any more
   void extend(int q, u32 used, int length) {
-    if (length >= 30) {
+    static const u32 mustFree = freePairs();
+    if (length >= least && (length >= 30 || !mustFree || (mustFree & ~used))) {
       Path x;
       for (int i = 0; i < length; i++) x.p[i] = stack[length - 1 - i];
       x.m = length;
@@ -424,10 +434,10 @@ struct Families {
       cur = next & open & ~seen;
       seen |= cur;
     }
-    if (length + __builtin_popcount(seen) < 30) return;
+    if (length + __builtin_popcount(seen) < least) return;
     int ends = 0;
     for (u32 t = seen; t; t &= t - 1) ends += max(0, 2 - __builtin_popcount(QN[__builtin_ctz(t)] & (open | 1u << k)));
-    if (ends > 3) return;
+    if (ends > 3 + 2 * (30 - least)) return;
     for (u64 t = STEP1[q] & ~ENDS; t; t &= t - 1) {
       int next = __builtin_ctzll(t);
       if (used >> orb(next) & 1) continue;

@@ -91,7 +91,15 @@ static float predict(WalkAny& w, const Families& F, const State& s, const Board&
     Walk2& x = w.part[now];
     x.net = w.net;
     x.noise = w.weights.plain ? 50 : 0;
-    const float v = predict2(x, F, s, b, family, width, e);
+    float v = predict2(x, F, s, b, family, width, e);
+    // points that stand together just above the groups may also be gathered later
+    static const bool later = BoardLimits::read("WALK_ABOVE", 0);
+    if (const u64 set = later && b.out ? setAbove(s, b) : 0) {
+      static thread_local Walk2 y;
+      y.net = x.net, y.noise = x.noise;
+      const float u = predict2(y, F, s, b, family, width, e, set);
+      if (u > v) v = u, swap(x, y);
+    }
     if (v > top) top = v, w.at = now, w.exchanges = e, w.best = x.best, now = 1 - now;
   }
   return top;

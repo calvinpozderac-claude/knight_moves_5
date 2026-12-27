@@ -56,7 +56,7 @@ struct Walk2 {
   bool playable = false;  // false: `best` leaves dance squares in the wrong group (WRONG minutes off for each), so it only says how good the board may be
   int first;     // square of the first sit, set by steps()
   float loss;    // smallest loss of a dance if the walk cost no dance visit
-  int jumps = 3, paths = 3, longest = 5;
+  int jumps = BoardLimits::read("WALK_JUMPS", 3), paths = BoardLimits::read("WALK_PATHS", 3), longest = max(5, jumps);
   float noise = 0;  // random part of the score
   // Positions kept with the same groups. Measured on 240 boards that no network had selected (lab/walkvar.cpp): with 2 to 5, as in walk.h, width 300 missed
   // 31 minutes on average and width 3,000 still 17; with this many it is 13 and 2.5.

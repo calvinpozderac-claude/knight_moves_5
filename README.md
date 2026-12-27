@@ -844,19 +844,33 @@ What limits each part of the record, as far as possible by exact search:
 - **General moves around the record:** from every seventh position a beam with all legal moves goes on for ten jumps, through finished boards
   (`lab/bigbeam.cpp --through 1`): the best continuation is always the record itself.
 
+- **Nothing is hidden among the boards the search meets:** a beam of 300,000 met 988,000 boards; a sixth of them, from all ranks, got a walk search of
+  width 300 (`lab/bigbeam.cpp --census 3000`). None was predicted above the record's board, and the next best kinds end at 10,320.
+
 New kinds of tours, each with its own training and breeding:
 
 | Idea | Best | Why |
 |---|---|---|
 | Three swaps | 10,282 | every further swap that fetches the stranded square costs about six jumps and one dance visit |
 | Five or seven swaps | below 10,250 | the same |
-| 31 dance squares with two swaps | 9,954 | all pairs need the other parity |
-| Families that leave the central pair d5/e4 out, for cheap swaps there | 9,828 | b1 or g8 must dance then, but the climb uses them up |
+| 31 dance squares (with g8) and two swaps | 10,247 | as many long waits as the record, but the walk is worth less; ten islands ended exactly here |
+| All families except the record's | 10,301 | family 3f3f3f071f030300 |
+| Dance on 29 squares: the central pair d5/e4 stays free and can swap the groups in three jumps without a dance visit (`FAMILY_LEAST=29`) | 10,160 | the walk gets better than the record's (30 waits, two swaps, 1,051 minutes), but the dance has three waits less |
+| The record's family with h8 in the upper group and two swaps | 10,101 | not trained further |
+| Smaller groups, more points between or above them on a board (`BOARD_GROUP`, `BOARD_MIDS`, `BOARD_ABOVE`), four jumps between waits (`WALK_JUMPS`) | 10,372 | every one of 14 islands |
 | Pieces of the dance in the middle of the walk (a2 a3 a2 a3, then on), a final dance that starts further along the path | 10,372 | costs almost nothing, but opens nothing either |
 | Dance or swap from groups two apart | 10,372 | one more level for one wait; rarely possible |
 | Waits of up to 8 levels before a jump inside the sinking group | 10,372 | other ways to the same boards, up to 10,367 |
 
 The solver keeps all of these moves (`walk2.h`; `WALK_ONLY=3,5` sets the numbers of swaps, `WALK_PIECES=0` and `WALK_NOCHAINS=1` switch the new ones off).
+
+Two flaws came to light on the way, and with them repaired the search is much stronger:
+
+- **Weak keys.** Visit masks were mixed by multiplication only, so on the top row "one visit left" and "two visits left" could get the same key: on g8 for
+  half of all patterns. Boards were skipped as known, and the cache of dance losses gave wrong answers. Families that dance on g8 gained 200 to 300 minutes.
+- **Unfair lessons.** The network that judges boards learned from walk searches of width 25, which are 100 to 250 minutes too low for unusual boards. With
+  `--fair 0.2` it learns only from boards played with width 300, a part of them picked at random: error 84 minutes instead of 168, and 97 % instead of 71 %
+  of the best boards come out on top. From nothing the search now needs ten seconds to 10,372, and most islands stand there after five minutes.
 
 ## Training
 
