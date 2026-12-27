@@ -124,7 +124,9 @@ Since 2026-12-24 only **gt** is required; every record below passes both anyway.
 
 | Tour | Minutes | How it was found |
 |---|---|---|
-| `data/tours/rules_10372.txt` | **10,372** | The same run two minutes later, by re-routing a line of 10,242. 188 moves, 148 waits. Found again from nothing by a million-wide beam and by most islands of later runs, see "The general walk solver" |
+| `data/tours/rules_10373.txt` | **10,373** | The general search (`general/`, 2026-12-27), which knows only the rules and gt, 90 seconds after it was told to keep off known ways for a while. 188 moves, 147 waits, 11 free sinks. Its dance crosses from d6 to d4 over e4 without a wait, which the earlier programs did not allow; see "General search" and `METHODS.md` |
+| `data/tours/rules_10372.txt` | 10,372 | The same run two minutes later, by re-routing a line of 10,242. 188 moves, 148 waits. Found again from nothing by a million-wide beam and by most islands of later runs, see "The general walk solver" |
+| `data/tours/rules_10367.txt` | 10,367 | Cloud session (2026-12-27): the plan of the 10,366 tour solved exactly by an integer program (`aimlns/plans/solve.py`), 8 seconds here. The same program had found `rules_10285.txt` and `rules_10290.txt` the day before |
 | `data/tours/rules_10366.txt` | 10,366 | The same search with a more general walk: the square that a group swap leaves behind may be fetched later, after useful waits (2026-12-26, 2 minutes; see "Fetching the stranded square later"). 186 moves, 147 waits, 9 free sinks |
 | `data/tours/rules_10306.txt` | 10,306 | First tour with a late fetch, on a board that the old walk search had rated at 10,172. 187 moves, 10 free sinks |
 | `data/tours/rules_10295.txt` | 10,295 | `aimlns boards` with re-routing, only for the dance family with the highest ceiling (2026-12-26, 21 minutes; see "Many short experiments around 10,283"): F = 196, R = 380, Ψ = 3,050; 182 moves, 145 waits, 11 free sinks. Dances on f6 and e6 instead of c3 and d3 |
@@ -169,7 +171,10 @@ The largest remaining loss is the climb: it visits dance points (a2, d5, f7 twic
 
 ## Layout
 
+`METHODS.md` tells how all the tours were found, what each method takes for granted, and what comes next.
+
 ```
+general/                   the general search (found 10,373): one learned beam over raw positions for the whole tour, no assumptions but the rules
 src/eng.h, src/az.cpp      game engine and tree search (self-play, eval, beam, improve)
 src/opening_search.cpp     finds varied openings that can still finish
 src/nrpa.cpp               Nested Rollout Policy Adaptation search
@@ -876,6 +881,27 @@ Two flaws came to light on the way, and with them repaired the search is much st
 islands 17 ended at exactly 10,372. A lineage with random networks that learns only from its own finds (`lab/freshnets.cpp`) went 10,230, 10,298, 10,301,
 10,307, 10,308 in its first half hour. Those are the same values at which other islands had stopped before, so the landscape does not depend on the memory.
 More lineages are running (`runs/cb/lineages.sh`).
+
+### General search: 10,373 (2026-12-27, `general/`)
+
+All programs since December 24 split a tour into parts and search each part with its own model. `general/` has no parts: one beam over raw positions from
+the first jump to the last, one network that sees heights and visits, and an evolution of whole tours that begins with nothing. `METHODS.md` describes it.
+
+```
+cd general && make && cd ..
+bash general/run.sh runs/ge/x 2 --threads 20 --wild 0.4 --whim 0.2                            # from nothing, 2 hours; stop: touch runs/ge/x/STOP
+bash general/run.sh runs/ge/y 2 --threads 20 --start TOURS.txt --main 0.3 --slope 60 --pool 200 --wide 80   # with known tours, one per line
+general/build/probe wide runs/ge/y/net.bin data/tours/rules_10373.txt --width 3000 --runs 6 --whim .1       # single beams from the empty board
+python3 general/trace.py data/tours/rules_10373.txt                                            # a tour jump by jump
+```
+
+- **From nothing** it reached 7,000 minutes in 5 minutes and 8,750 in about 40, and found the climb, the two groups, the one-level waits and the dance by itself.
+- **With 2,884 known tours** (9,800 minutes and more) as lessons, its islands reached 10,372 from the empty board within three minutes. A new tour of 10,373 came
+  one and a half minutes after two changes: runs that must keep off all known ways for some jumps, and a population that keeps every kind of tour.
+- **What the new tour does:** the dance begins with six waits on d7 and d6. Then the group sinks four levels before a jump inside the group (d6 to e4), and the
+  knight steps up to d4 without waiting on e4. Later it crosses from c3 over d5 to c5 in the same way. Both ways use visits that the walk does not need.
+- **The integer program of the cloud session** (`plans/solve.py`) shows that the gathering of the 10,372 tour has no longer tour in its model, for every cut
+  from 30 to 47 waits. It has no path like the dance of 10,373, so that tour was out of its reach.
 
 ## Training
 

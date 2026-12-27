@@ -1,0 +1,61 @@
+# How the tours were found, and what comes next
+
+Every method that has been used on this puzzle, in the order of time, with what it takes for granted and how far it got. Minutes are for the
+rule in force at the time: strict tours up to 9,390, the rule **gt** since then (every wait has a longer length that breaks the tour).
+
+| Method | What it assumes about a good tour | Best tour | State |
+|---|---|---|---|
+| Hand-tuned beam search (`experiments/py`) | a hand-made score | 6,303 | replaced |
+| AlphaZero self-play, network + tree search (`src/az.cpp`) | nothing, but it starts from known tours | 7,066 | replaced |
+| NRPA: playouts that adapt a policy, nested (`src/nrpa.cpp`) | nothing; needs a good start line | 7,911 | replaced |
+| A* guided by a value network (`nnastar/`) | nothing | 8,123 | replaced |
+| AlphaZero tree with max backup, one shared tree (`nnastar/az*.py`, `src/mz*.cpp`) | nothing | 8,595 | replaced |
+| Local search on whole tours, families of tours (`subagents/`, `tools/famsearch.py`) | the longest tour is near a known one | 9,390 | replaced |
+| The same with the rule gt, tree search and NRPA with learned policies (`src/rulelns.cpp`, `src/mz3.cpp`, `src/snrpa.cpp`) | the same | 9,499 | replaced |
+| Corridor-pruned climbs and floor-first search (Gemini, `src/c8d8_hunter.cpp`) | a certain start of the dance | 9,580 | replaced |
+| Beam search with a learned value (`src/vbeam.cpp`) | an analytic estimate of the dance | 10,011 | replaced |
+| Exact search for the merge and the dance, evolution of gathering paths (`src/mitm2.cpp`, `tools/gwin_loop.py`) | gathering, then two groups, then a dance over one square of each pair | 10,096 | replaced |
+| **Boards and walks** (`aimlns/`, begun by the cloud session): a learned beam up to the moment when all points stand on two levels, then a fast solver for the walk and tables for the dance | all points on two levels by about jump 55; the dance is a path of single steps with at most a few breaks | 10,283, later 10,372 | done: every variant ends at 10,372 or below |
+| **Plans** (`aimlns/plans/`, cloud session, 2026-12-27): one integer program for a whole plan of waits, branch and price over all plans that lead to a board | the same, and one exchange of the groups | 10,367 | running here on all known boards |
+| **General search** (`general/`, 2026-12-27) | **only the rules** (see below) | **10,373** | running |
+
+What carried over from one method to the next:
+- **Learn from what the search does wrong.** A network trained to keep the positions of good tours among the best few hundred of a beam is worth far more
+  than one that predicts minutes. This came with the boards program and is the heart of the general search.
+- **Small network, many positions.** All designs of the network predict about equally well; speed decides.
+- **A search that confirms itself stands still.** Every learned search ended at a value that its own network kept calling the best. What helped each time was
+  something that pushes it elsewhere: blended scores, penalties on squares, bans on known ways, fresh starts.
+
+## The general search
+
+`general/` knows the rules and the condition gt, and nothing about climbs, boards, walks or dances.
+
+- **Position** (`src/rules.h`): height of all 64 points above the knight, visits left, the knight's square, minutes, and the points of a wait that no later
+  jump has fixed yet. A move is (levels to wait, square to jump to). All legal moves are allowed.
+- **One beam for the whole tour** (`src/beam.h`): all positions after k jumps compete, from the first jump to the last. Every way to h8 is a tour.
+- **One network** (`src/net.h`): every square with its height and visits, every pair of opposite squares together, the knight's square. Score = minutes so
+  far + what the network expects. About 6 million positions per second on one core.
+- **Learning** (`train.py`, on the graphics card, while the search runs): from *outcomes* (positions of all beams with the longest tour that came out of them,
+  weighted towards the good ones) and from *lessons* (where a beam that follows a good tour would have lost it, and to what).
+- **Evolution** (`src/evolve.cpp`): each thread has an island, a population of tours that began from the empty board. A try cuts a tour at some jump and lets a
+  beam run from there to h8, or starts from nothing. Which cuts, widths and tricks get the time is decided by what has paid so far.
+- **Exploration**: runs with random likes and dislikes of squares; runs that must keep off all known ways for some jumps; islands that live with such a handicap
+  from birth to end.
+
+What it does:
+- **From nothing** (random network, no tours): 7,000 minutes after 5 minutes on 22 threads, 8,750 after about 40 (while the program was still being improved). On
+  its own it finds the climb, the gathering into two groups, the one-level waits that lose no point, and the dance in which both groups sink four levels at a time.
+- **With the known tours as lessons**: after three minutes of training, islands that begin from the empty board reach 10,372. After twenty minutes, one beam
+  of 3,000 positions finds 10,373 from the empty board in 3 seconds on one core.
+- **The record**: 10,373 starts its dance on d6 and d7 and crosses to d4 over e4 without waiting there, with a visit that would have been left over. The boards
+  program and the integer program have no such dance.
+
+What it still leaves out, and why that should not matter: waits are whole numbers of levels (after a fraction of a level the group can only jump inside itself
+until other fractions add up to a whole one, and the opposite points of these waits are lost), and a wait before a jump inside the group is at most 12 levels.
+
+## What comes next
+
+1. **General search, seeded** with all known tours, islands with handicaps (running).
+2. **General search from nothing**, several independent runs, then crossed with each other (first one running).
+3. **Exact search over all merges** for every known board (running). So far each board it has finished has no tour longer than the record in its model.
+4. **Half levels** in the general search, to test the one thing it still leaves out.

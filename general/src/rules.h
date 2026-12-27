@@ -1,0 +1,214 @@
+// The rules of Knight Moves 5 and nothing else: positions, legal moves, minutes, and the gt rule for waits.
+//
+// Squares are numbered rank * 8 + file (a1 = 0, h8 = 63), so the point opposite q is 63 - q. A move is (levels, square): the
+// knight waits until its group has sunk so many whole levels, then it jumps to the square.
+#pragma once
+#include <bits/stdc++.h>
+#include <immintrin.h>
+using namespace std;
+typedef uint64_t u64;
+typedef uint32_t u32;
+typedef uint8_t u8;
+typedef int8_t i8;
+typedef int16_t i16;
+#define PC(x) __builtin_popcountll(x)
+
+// starting heights, rank 8 first
+static const int RAW[8][8] = {{9, 8, 10, 12, 11, 8, 10, 17}, {7, 9, 11, 9, 10, 12, 14, 12}, {4, 7, 5, 8, 8, 6, 13, 10}, {4, 10, 7, 9, 6, 8, 7, 9},
+                              {2, 6, 4, 2, 5, 9, 8, 11},     {0, 3, 1, 4, 2, 7, 10, 7},     {1, 2, 0, 1, 2, 5, 7, 6},   {0, 2, 4, 3, 5, 6, 2, 4}};
+
+static u64 STEP1[64], STEP2[64], KNIGHT[64];  // one step (needs 2 levels), two steps in a line (1 level), knight move (0 levels)
+static i8 TYPE[64][64];                       // 1, 2, 3 for these, 0: never a jump
+static const int GONE = 127;                  // a point more than 100 levels above the knight: it cannot be reached any more
+static const int MOST = 190;                  // no tour has more jumps: 63 squares three times, h8 once, minus the start
+
+struct Move {
+  i8 d;  // levels to wait
+  u8 q;  // square to jump to
+  bool operator==(const Move& o) const { return d == o.d && q == o.q; }
+};
+
+struct alignas(64) Pos {
+  i8 h[64];    // height of every point above the knight's
+  u64 v0, v1;  // visits left on every square (0 to 3), low and high bit; a stay is counted when the knight leaves
+  u64 open;    // gt: points that sank in a wait whose length no later jump has fixed yet; 0: none
+  int T;       // minutes so far
+  float extra;  // what the whims of this run add to its scores so far
+  u8 p, n;     // the knight's square; jumps so far
+};
+
+static inline u64 bit(int q) { return 1ULL << q; }
+static inline __m512i heights(const Pos& s) { return _mm512_load_si512(s.h); }
+static inline u64 level0(const Pos& s) { return _cvtmask64_u64(_mm512_cmpeq_epi8_mask(heights(s), _mm512_setzero_si512())); }
+// the points that sink with the knight: all level with it, but not the opposite one
+static inline u64 groupOf(const Pos& s) { return level0(s) & ~bit(63 - s.p); }
+static inline void useVisit(u64& v0, u64& v1, int q) {
+  const u64 m = bit(q);
+  if (v0 & m) v0 &= ~m;
+  else v0 |= m, v1 &= ~m;
+}
+// heights after the group m has sunk d levels, still relative to the old level of the knight
+static inline __m512i sunk(const Pos& s, u64 m, int d) {
+  __m512i x = heights(s);
+  if (!d) return x;
+  const __m512i D = _mm512_set1_epi8(d);
+  const int o = 63 - s.p;
+  x = _mm512_mask_subs_epi8(x, _cvtu64_mask64(m), x, D);
+  if (s.h[o]) x = _mm512_mask_adds_epi8(x, _cvtu64_mask64(bit(o)), x, D);  // the opposite point rises unless it is level with the knight
+  return x;
+}
+// the same relative to a new level
+static inline __m512i rebase(__m512i x, int level) {
+  const __m512i top = _mm512_set1_epi8(GONE);
+  const __mmask64 gone = _mm512_cmpeq_epi8_mask(x, top);
+  __m512i y = _mm512_subs_epi8(x, _mm512_set1_epi8(level));
+  return _mm512_mask_mov_epi8(y, _kor_mask64(gone, _mm512_cmpgt_epi8_mask(y, _mm512_set1_epi8(100))), top);
+}
+static inline int heightAfter(const Pos& s, u64 m, int d, int q) { return s.h[q] - (m >> q & 1 ? d : 0); }   // q is never the opposite point
+
+// is the jump p -> q legal after a wait of d levels?
+static inline bool legal(const Pos& s, u64 m, int d, int q) {
+  const int t = TYPE[s.p][q];
+  if (!t || d < 0 || !((s.v0 | s.v1) >> q & 1)) return false;
+  return abs(heightAfter(s, m, d, q) + d) == 3 - t;
+}
+// plays a legal move
+static inline void play(const Pos& s, u64 m, int d, int q, Pos& o) {
+  const int level = heightAfter(s, m, d, q);
+  _mm512_store_si512(o.h, rebase(sunk(s, m, d), level));
+  o.v0 = s.v0, o.v1 = s.v1;
+  useVisit(o.v0, o.v1, s.p);
+  o.open = s.open;
+  if (o.open && ((o.open >> s.p ^ o.open >> q) & 1)) o.open = 0;    // this jump leaves or enters the group: its height is fixed now
+  if (d && (m >> q & 1) && !o.open) o.open = m;                     // a jump inside the group fixes nothing
+  o.T = s.T + PC(m) * d;
+  o.p = q, o.n = s.n + 1, o.extra = s.extra;
+}
+
+static inline Pos startPos() {
+  Pos s;
+  memset(&s, 0, sizeof s);
+  for (int r = 0; r < 8; r++)
+    for (int c = 0; c < 8; c++) s.h[r * 8 + c] = RAW[7 - r][c];   // a1 has height 0
+  s.v0 = s.v1 = ~0ULL;
+  return s;
+}
+
+static inline u64 mum(u64 a, u64 b) { unsigned __int128 r = (unsigned __int128)a * b; return (u64)r ^ (u64)(r >> 64); }
+static inline u64 heightsKey(const Pos& s) {
+  u64 x[8];
+  memcpy(x, s.h, 64);
+  return mum(x[0] ^ 0x9E3779B97F4A7C15ULL, x[1] ^ 0xC2B2AE3D27D4EB4FULL) ^ mum(x[2] ^ 0x165667B19E3779F9ULL, x[3] ^ 0xD6E8FEB86659FD93ULL) * 3 ^
+         mum(x[4] ^ 0xA0761D6478BD642FULL, x[5] ^ 0xE7037ED1A0B428DBULL) * 5 ^ mum(x[6] ^ 0x8EBC6AF09C88C6E3ULL, x[7] ^ 0x589965CC75374CC3ULL) * 7;
+}
+static inline u64 key(const Pos& s, u64 heights) { return mum(heights ^ s.v0 ^ (u64)s.p << 57, mum(s.v1 ^ 0x1D8E4E27C47D124FULL, heights | 1) ^ (s.open ? 0xEB44ACCAB455D165ULL : 0x9C6E6877736C46E3ULL)); }
+
+// lowest height among the squares of a mask (100 if it is empty)
+static inline int lowest(const Pos& s, u64 mask) {
+  const __m512i x = _mm512_mask_blend_epi8(_cvtu64_mask64(mask), _mm512_set1_epi8(100), heights(s));
+  const __m256i a = _mm256_min_epi8(_mm512_castsi512_si256(x), _mm512_extracti64x4_epi64(x, 1));
+  __m128i b = _mm_min_epi8(_mm256_castsi256_si128(a), _mm256_extracti128_si256(a, 1));
+  b = _mm_min_epi8(b, _mm_srli_si128(b, 8)), b = _mm_min_epi8(b, _mm_srli_si128(b, 4)), b = _mm_min_epi8(b, _mm_srli_si128(b, 2)), b = _mm_min_epi8(b, _mm_srli_si128(b, 1));
+  return (i8)_mm_extract_epi8(b, 0);
+}
+// All legal moves of a position. free: longest wait before a jump inside the group (a later jump has to fix it, so some
+// other point must stay in reach).
+struct Options {
+  Move m[400];
+  int n = 0;
+};
+static inline void options(const Pos& s, u64 m, int free, Options& o) {
+  o.n = 0;
+  const u64 left = s.v0 | s.v1;
+  for (u64 t = STEP1[s.p] & left & ~m; t; t &= t - 1) {
+    const int q = __builtin_ctzll(t), x = -s.h[q];
+    if (x >= 2) o.m[o.n++] = {(i8)(x - 2), (u8)q};
+    if (x >= -2) o.m[o.n++] = {(i8)(x + 2), (u8)q};
+  }
+  for (u64 t = STEP2[s.p] & left & ~m; t; t &= t - 1) {
+    const int q = __builtin_ctzll(t), x = -s.h[q];
+    if (x >= 1) o.m[o.n++] = {(i8)(x - 1), (u8)q};
+    if (x >= -1) o.m[o.n++] = {(i8)(x + 1), (u8)q};
+  }
+  for (u64 t = KNIGHT[s.p] & left & ~m; t; t &= t - 1) {
+    const int q = __builtin_ctzll(t), x = -s.h[q];
+    if (x >= 0) o.m[o.n++] = {(i8)x, (u8)q};
+  }
+  if (const u64 in = KNIGHT[s.p] & left & m) {
+    const int low = lowest(s, left & ~m);  // of the other points that the knight may still visit
+    const int top = min(free, 2 - low);
+    for (u64 t = in; t; t &= t - 1)
+      for (int d = 0; d <= max(0, top); d++) o.m[o.n++] = {(i8)d, (u8)__builtin_ctzll(t)};
+  }
+}
+
+static string nm(int q) { return string() + (char)('a' + q % 8) + (char)('1' + q / 8); }
+
+struct Line {  // a complete tour
+  vector<Move> m;
+  int T = 0;
+};
+// plays a line; states[k] is the position after k jumps. False if a move is illegal.
+static inline bool replay(const vector<Move>& m, vector<Pos>& states) {
+  states.resize(m.size() + 1);
+  states[0] = startPos();
+  for (size_t k = 0; k < m.size(); k++) {
+    const u64 g = groupOf(states[k]);
+    if (!legal(states[k], g, m[k].d, m[k].q) || states[k].p == 63) return false;
+    play(states[k], g, m[k].d, m[k].q, states[k + 1]);
+  }
+  return true;
+}
+static inline string text(const Line& l) {
+  vector<Pos> s;
+  if (!replay(l.m, s)) return "illegal";
+  string r;
+  for (size_t k = 0; k < l.m.size(); k++) r += (k ? ", (" : "(") + to_string(s[k + 1].T - s[k].T) + ", " + nm(l.m[k].q) + ")";
+  return r;
+}
+// a tour in the puzzle's form, "(minutes, square), ..."; false if it is no legal tour in whole levels
+static inline bool parse(const string& t, Line& l) {
+  l.m.clear();
+  Pos s = startPos(), o;
+  for (size_t i = t.find('('); i != string::npos; i = t.find('(', i + 1)) {
+    int w;
+    char f, r;
+    if (sscanf(t.c_str() + i, "(%d , %c%c )", &w, &f, &r) != 3 || f < 'a' || f > 'h' || r < '1' || r > '8') return false;
+    const int q = (r - '1') * 8 + f - 'a';
+    const u64 g = groupOf(s);
+    if (w % PC(g) || !legal(s, g, w / PC(g), q)) return false;
+    l.m.push_back({(i8)(w / PC(g)), (u8)q});
+    play(s, g, w / PC(g), q, o);
+    s = o;
+    if (q == 63) break;
+  }
+  l.T = s.T;
+  return s.p == 63 && !s.open;
+}
+static inline vector<Line> readTours(const string& fn, size_t most = SIZE_MAX) {
+  vector<Line> r;
+  ifstream f(fn);
+  string t;
+  while (r.size() < most && getline(f, t)) {
+    if (t.empty() || t[0] == '#') continue;
+    Line l;
+    if (parse(t, l)) r.push_back(l);
+  }
+  return r;
+}
+
+static inline void initRules() {
+  for (int p = 0; p < 64; p++)
+    for (int q = 0; q < 64; q++) {
+      int x = abs(p % 8 - q % 8), y = abs(p / 8 - q / 8);
+      if (x > y) swap(x, y);
+      const int t = x == 0 && y == 1 ? 1 : x == 0 && y == 2 ? 2 : x == 1 && y == 2 ? 3 : 0;
+      TYPE[p][q] = t;
+      if (t == 1) STEP1[p] |= bit(q);
+      if (t == 2) STEP2[p] |= bit(q);
+      if (t == 3) KNIGHT[p] |= bit(q);
+    }
+}
+static inline u64 rng(u64& s) { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s; }
+static inline double uniform(u64& s) { return (rng(s) >> 11) * 0x1p-53; }
+static inline double seconds() { return chrono::duration<double>(chrono::steady_clock::now().time_since_epoch()).count(); }

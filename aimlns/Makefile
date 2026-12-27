@@ -75,3 +75,13 @@ clean:
 	rm -rf build
 
 .PHONY: all lab general test bench clean
+
+# the exact searches of the cloud session (plans/, 2026-12-27); they need numpy, highspy and pyscipopt
+plans: build/libplan.so build/libmerge.so
+build/libplan.so: plans/planlib.cpp src/families.h $(HEADERS)
+	mkdir -p build
+	$(CXX) $(BOARDFLAGS) -std=c++17 -shared -fPIC -o $@ plans/planlib.cpp
+build/libmerge.so: plans/mergelib.cpp src/board.h
+	mkdir -p build
+	$(CXX) $(BOARDFLAGS) -std=c++17 -shared -fPIC -o $@ plans/mergelib.cpp
+.PHONY: plans
