@@ -112,6 +112,7 @@ struct Search {
   // 18,000 boards of all ranks: error 84 minutes instead of 168, and 97 % instead of 71 % of the best boards come out on top.
   float fairShare = 0;
   int openMost = 3;      // longest wait of the merge before a jump inside the sinking group
+  string just;           // nothing but these sets of dance squares, for example 7f3f3f070f030300:g8,...
   int leastSquares = 0, mostSquares = 31;  // families with fewer or more dance squares are left out too
   string freePair;       // squares, for example d4,d5: only families whose dance uses neither one of them nor its opposite; d4+b1: neither pair
   vector<char> banned;  // by family
@@ -1405,12 +1406,18 @@ struct Search {
       if (family < 0) say("unknown family " + x);
       if (family >= 0) onlyFamilies.insert(family);
     }
-    if (!without.empty() || leastSquares || mostSquares < 31 || !freePair.empty()) {
+    if (!without.empty() || leastSquares || mostSquares < 31 || !freePair.empty() || !just.empty()) {
       stringstream sets(without);
       banned.assign(F.list.size(), 0);
       int n = 0;
       for (size_t k = 0; k < F.list.size(); k++) if (F.list[k].m < leastSquares) n++, banned[k] = 1;
       for (size_t k = 0; k < F.list.size(); k++) if (F.list[k].m > mostSquares && !banned[k]) n++, banned[k] = 1;
+      if (!just.empty()) {  // sets of squares with the last square, all breaks allowed
+        set<pair<u64, int>> keep;
+        stringstream names(just);
+        for (string x; getline(names, x, ',');) if (x.size() > 3) keep.insert({strtoull(x.c_str(), nullptr, 16), (x[x.size() - 1] - '1') * 8 + x[x.size() - 2] - 'a'});
+        for (size_t k = 0; k < F.list.size(); k++) if (!keep.count({F.list[k].squares, F.list[k].last}) && !banned[k]) n++, banned[k] = 1;
+      }
       if (!freePair.empty())
         for (size_t k = 0; k < F.list.size(); k++) {
           int hits = 0;
@@ -1559,6 +1566,8 @@ int main(int argc, char** argv) {
       s->leastSquares = stoi(v);
     else if (a == "--most-squares")
       s->mostSquares = stoi(v);
+    else if (a == "--just")
+      s->just = v;
     else if (a == "--free-pair")
       s->freePair = v;
     else if (a == "--open")

@@ -35,7 +35,7 @@ build/openings: src/openings.cpp $(HEADERS)
 	$(CXX) $(CXXFLAGS) -std=c++17 -pthread -o $@ src/openings.cpp
 
 # the experiments of 2026-12-26, see lab/ (every file says what it does and how to call it)
-LAB = climbs ways rewalk reroute profile middle around bigbeam ideal caps flips extra splits finish walktest walkgap walkgap2 walkvar walk2test early gap deepwalk count31 famloss
+LAB = climbs ways rewalk reroute profile middle around bigbeam ideal caps flips extra splits finish walktest walkgap walkgap2 walkvar walk2test early gap deepwalk count31 famloss suspect valuetrain freshnets
 # the same with the general walk solver (src/walk2.h); boards2 is the search to use since 2026-12-26
 GENERAL = bigbeam2 reroute2 middle2 caps2 ideal2 flips2 extra2
 NEW2 = src/walk2.h src/walknet2.h src/boardvalue2.h

@@ -872,6 +872,11 @@ Two flaws came to light on the way, and with them repaired the search is much st
   `--fair 0.2` it learns only from boards played with width 300, a part of them picked at random: error 84 minutes instead of 168, and 97 % instead of 71 %
   of the best boards come out on top. From nothing the search now needs ten seconds to 10,372, and most islands stand there after five minutes.
 
+**Independent lineages.** The islands above still use networks that were trained on lines leading to the record, so they share its memory: of 20 short
+islands 17 ended at exactly 10,372. A lineage with random networks that learns only from its own finds (`lab/freshnets.cpp`) went 10,230, 10,298, 10,301,
+10,307, 10,308 in its first half hour. Those are the same values at which other islands had stopped before, so the landscape does not depend on the memory.
+More lineages are running (`runs/cb/lineages.sh`).
+
 ## Training
 
 Run from the repo root. Each run directory gets `log.txt`, `log.csv`, `best_overall.txt` (the
