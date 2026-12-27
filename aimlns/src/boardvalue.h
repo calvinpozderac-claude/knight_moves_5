@@ -46,7 +46,13 @@ static bool readBoard(const State& s, Board& b) {
 
 // quick tests that rule out most families for a board
 static inline bool h8Fits(const Board& b, const Families::Family& f) {
-  return f.end == 3 || f.lastUp != b.h8low || b.visits[0] > 0;
+  // one exchange, or any odd number, suits lastUp != h8low; an even number the opposite. The general walk (walk2.h) can do both: WALK_ONLY fixes the
+  // number of exchanges, WALK_STRICT forbids the families that need the other parity, WALK_EXCHANGES is the largest number allowed.
+  static const int only = getenv("WALK_ONLY") ? atoi(getenv("WALK_ONLY")) : 0, most = getenv("WALK_EXCHANGES") ? atoi(getenv("WALK_EXCHANGES")) : 1;
+  static const bool strict = getenv("WALK_STRICT") != nullptr;
+  if (f.end == 3 || b.visits[0] > 0) return true;
+  if (only) return !strict || (f.lastUp != b.h8low) == (only & 1);
+  return f.lastUp != b.h8low || most >= 2;
 }
 // a family is out of the question if it loses more than this; early sits of the dance explain a loss
 static inline float mostLoss(const Board& b) { return 450 + 240 * PC(b.out); }
@@ -138,17 +144,23 @@ static int playExact(W& w, const Families& F, const State& board, int family, ve
     left[i] = gone ? 0 : visitsLeft(s, i);
     if (gone && i > 0 && i < 63) out |= 1ULL << i;
   }
-  vector<pair<float, int>> order;
-  for (int i = f.from; i < f.from + f.n; i++)
-    if (F.paths[i].p[0] == w.first) order.push_back({Families::pathLoss(F.paths[i], left, out, f.end), i});
+  vector<pair<float, int>> order;  // paths, times 4, plus half the number of squares left out at the beginning
+  for (int i = f.from; i < f.from + f.n; i++) {
+    const auto& x = F.paths[i];
+    if (x.p[0] != w.first && x.p[2] != w.first && x.p[4] != w.first && x.p[6] != w.first) continue;
+    float at[4];
+    Families::suffixLoss(x, left, out, f.end, at);
+    for (int k = 0; k < 4; k++) if (x.p[2 * k] == w.first && at[k] < 1e5) order.push_back({at[k], 4 * i + k});
+  }
   size_t n = min(order.size(), (size_t)(f.breaks ? 128 : tries));  // not every path can be passed at its breaks
   partial_sort(order.begin(), order.begin() + n, order.end());
   int best = -1;
   vector<Move> dance;
   for (size_t k = 0; k < n; k++) {
-    const auto& x = F.paths[order[k].second];
+    const auto& x = F.paths[order[k].second / 4];
+    const int start = 2 * (order[k].second % 4);
     int edge[33];
-    if (!Families::pattern(x, left, edge)) continue;
+    if (!Families::pattern(x, left, edge, start)) continue;
     State u = s;
     vector<Move> m;
     auto go = [&](int to) {  // wait as long as the jump allows
@@ -172,7 +184,7 @@ static int playExact(W& w, const Families& F, const State& board, int family, ve
       return false;
     };
     bool ok = true;
-    for (int i = 0; i + 1 < x.m && ok; i++) {
+    for (int i = start; i + 1 < x.m && ok; i++) {
       ok = x.isCut(i) ? pass(x.p[i + 1]) : go(x.p[i + 1]);
       for (int j = 0; j < (edge[i] - 1) / 2 && ok; j++) ok = go(x.p[i]) && go(x.p[i + 1]);
     }

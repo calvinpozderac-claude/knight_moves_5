@@ -17,4 +17,11 @@ if ! systemctl --user -q is-active km5-gov.service; then
   systemd-run --user -q --unit=km5-gov --working-directory="$PWD" "$PWD/.venv/bin/python" scripts/thermal_gov.py --unit km5.slice \
     --target 84 --min 400 --max 1600 --start 600 --step 100 --period 5 --control runs/gov/gov.json --log runs/gov/gov.log
 fi
+# Jobs that start at the same moment make the temperature jump (96 C for a few seconds on 2026-12-27), so they start one after another, 8 seconds apart.
+exec 9> runs/gov/start.lock
+flock 9
+last=$(cat runs/gov/last_start 2>/dev/null || echo 0); now=$(date +%s)
+[ $((now - last)) -lt 8 ] && sleep $((8 - now + last))
+date +%s > runs/gov/last_start
+exec 9>&-
 exec systemd-run --user -q --scope --expand-environment=no --slice=km5.slice -p MemoryMax="$MEM" -p MemorySwapMax=0 nice -n 5 taskset -c "$CPUS" "$@"

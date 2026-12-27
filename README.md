@@ -828,6 +828,36 @@ Extensions that were built and tested, and did not help:
 | Climbs that dig below level -5, now also with waits inside the sinking group | the only one reaches -6 after 34 jumps instead of 23 |
 | `--relax`: climb on a mix of length and what the groups would be worth with more visits | groups worth up to 10,584, but none that plays better |
 
+### How tight 10,372 is (night of 2026-12-27)
+
+What limits each part of the record, as far as possible by exact search:
+
+- **The climb cannot be shorter.** h8 stands at 17 and only sinks together with another square at 17, so squares have to be raised to that height, and a
+  square rises only while the knight waits on its opposite. `lab/ladders.cpp` lists all minimal combinations of raised squares (98 + 2 pairs; one square is
+  never enough). `lab/shortclimb.cpp` searches the climbs of a combination exhaustively. For the record's dance only b1 + c1 works, it takes at least 23
+  jumps, and f8 is the only dance square that can pay for it. No climb goes below level -5 within 27 jumps. All 2,748 climbs of up to 26 jumps were used as
+  starting points (earlier runs knew 380 of them): 10,372 again.
+- **The dance has the largest possible number of waits.** Its waits alternate between the two square colours, and the climb takes one visit from the colour
+  of f8. That leaves 44 + 44 = 88 waits and one spare visit of the other colour, which pays for the group swap on e6.
+- **The walk uses everything its board allows.** From the visits left and the groups one can count how many useful waits are possible: 29. The record makes
+  all 29. Boards that allow 30 to 37 exist, but there the knight cannot connect them (best 10,319 predicted, against 10,389 for the record's board).
+- **General moves around the record:** from every seventh position a beam with all legal moves goes on for ten jumps, through finished boards
+  (`lab/bigbeam.cpp --through 1`): the best continuation is always the record itself.
+
+New kinds of tours, each with its own training and breeding:
+
+| Idea | Best | Why |
+|---|---|---|
+| Three swaps | 10,282 | every further swap that fetches the stranded square costs about six jumps and one dance visit |
+| Five or seven swaps | below 10,250 | the same |
+| 31 dance squares with two swaps | 9,954 | all pairs need the other parity |
+| Families that leave the central pair d5/e4 out, for cheap swaps there | 9,828 | b1 or g8 must dance then, but the climb uses them up |
+| Pieces of the dance in the middle of the walk (a2 a3 a2 a3, then on), a final dance that starts further along the path | 10,372 | costs almost nothing, but opens nothing either |
+| Dance or swap from groups two apart | 10,372 | one more level for one wait; rarely possible |
+| Waits of up to 8 levels before a jump inside the sinking group | 10,372 | other ways to the same boards, up to 10,367 |
+
+The solver keeps all of these moves (`walk2.h`; `WALK_ONLY=3,5` sets the numbers of swaps, `WALK_PIECES=0` and `WALK_NOCHAINS=1` switch the new ones off).
+
 ## Training
 
 Run from the repo root. Each run directory gets `log.txt`, `log.csv`, `best_overall.txt` (the

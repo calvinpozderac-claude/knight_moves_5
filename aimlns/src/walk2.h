@@ -7,6 +7,13 @@
 //   exchange (offset 1): the upper group sinks 3 levels and is then 2 below the other one, or 2 levels and is then 1 below it. The opposite O of the
 //       knight's square P is left behind above the new upper group: 1 level if it stood in the group that sinks, 2 if it stood in the other one
 //       (only possible with 2 levels).
+//   exchange (offset 2, nothing between the groups): 4 or 3 levels. O can be fetched only after 4 levels and if it stood in the group that sinks.
+//       After an exchange that leaves no stray the knight may go straight to a dance square of the other group for the next exchange. So a few waits of
+//       the dance can be made in the middle of the walk, a2 a3 a2 a3 for example; an even number of them does not turn the groups over.
+//   piece of the dance (offset 1 or 2, nothing between the groups): the knight goes back and forth between two neighbouring dance squares A (upper group)
+//       and B (lower group), one to three times each, and then walks on. Their opposites are given up. The groups keep their places. Meant for the first pair
+//       of a path; the final dance may then begin on the third square of the path, or later.
+//   The dance may also begin at offset 2, if nothing stands between the groups. Its first wait then has 4 levels instead of 3.
 //   fetch: a wait on O brings O and P both into the upper group. That needs heights of the pair that add up to 0 or less: offset 2 with O 1 or 2
 //       above, offset 1 with O 1 above. Every wait of the upper group lifts O by one more level.
 // Between two waits the knight makes up to three jumps without a wait, more only to squares that must get one.
@@ -27,21 +34,21 @@ struct Walk2 {
   struct Pos {
     u64 v0, v1;  // visits left
     u64 y;       // squares of the group that was the lower one at the start; the square between the groups and a stray count where they go next
+    u64 lost;    // squares given up at an exchange: out of play
     float value, score;  // value: minutes so far, with average sizes of the groups, minus the visits taken from the dance
     int parent, act;
     int8_t pos, offset, more, waited;
     int8_t mids, midAt;       // squares between the groups; one the knight could otherwise use (or -1)
     int8_t stray, strayAt;    // square left behind by an exchange: levels above the upper group (0: none), square
-    int8_t lost;              // square out of play since an exchange, or -1
     int8_t up;                // the upper group is the one of `y`
     static constexpr int DEEP = 12;
     int8_t depth[DEEP];       // of the points below the lower group, 0: joined a group (see deepAt)
     int8_t high;              // levels of the set `above` over the upper group; 0: gathered; -1: it stands between the groups
   };
-  enum { WAIT = 0, EXCHANGE = 1, END = 2, FETCH = 3 };
+  enum { WAIT = 0, EXCHANGE = 1, END = 2, FETCH = 3, PIECE = 4 };
   struct Act {
     int8_t n, kind, q[5];  // jumps without a wait, then the act
-    int8_t at, levels, exit;  // EXCHANGE: on `at` (one jump further if it is a dance square), then to `exit`; FETCH: on `at`; END: the first dance square
+    int8_t at, levels, exit, b = 0, times = 0, last = 0;  // PIECE: `at` and `b`, `times` each, first and last wait of `levels` and `last` levels; EXCHANGE: on `at` (one jump further if it is a dance square), then to `exit`; FETCH: on `at`; END: the first dance square
   };
   struct Path { int8_t n, q[5]; float cost; };
 
@@ -54,6 +61,11 @@ struct Walk2 {
   // 31 minutes on average and width 3,000 still 17; with this many it is 13 and 2.5.
   int alike = 0;  // 0: alikeFor(width)
   static int alikeFor(int width) { return 8 + width / 60; }
+  static inline bool chains = !getenv("WALK_NOCHAINS");  // exchanges and the start of the dance at offset 2
+  static inline int pieces = getenv("WALK_PIECES") ? atoi(getenv("WALK_PIECES")) : 1;  // 0: no pieces of the dance in the walk
+  static inline float pieceLoss = getenv("WALK_PIECELOSS") ? atof(getenv("WALK_PIECELOSS")) : 45;  // most minutes a piece may lose against the dance
+  static inline int mostLost = getenv("WALK_LOST") ? atoi(getenv("WALK_LOST")) : 3;  // squares that may be given up in one walk
+  static inline u64 swapOn = getenv("WALK_SWAPON") ? strtoull(getenv("WALK_SWAPON"), nullptr, 16) : ~0ULL;  // squares on which an exchange may be made
   const WalkNet2* net = nullptr;
 
   // vis: visits left without the current stay; out: points out of play; keep: squares where a visit must be left for the dance, or null
@@ -63,7 +75,7 @@ struct Walk2 {
     if (z[pos] != up && z[pos] != low) return false;
     H = fam->squares, p0 = pos, offset0 = up - low, start = 0, play = between = 0;
     memset(&s0, 0, sizeof s0);
-    s0.parent = s0.act = s0.midAt = s0.strayAt = s0.lost = -1;
+    s0.parent = s0.act = s0.midAt = s0.strayAt = -1;
     above = set, deepCount = 0;
     memset(deepOf, -1, sizeof deepOf);
     if (above) s0.high = z[__builtin_ctzll(above)] - up;
@@ -81,7 +93,7 @@ struct Walk2 {
       if (v & 2) s0.v1 |= 1ULL << i;
     }
     out0 = out;
-    const Losses& L = losses(s0.v0, s0.v1, -1);
+    const Losses& L = losses(s0.v0, s0.v1, 0);
     loss = L.loss;
     if (loss > maxLoss) return false;
     const int low1 = Families::lowerColour(*fam);
@@ -95,8 +107,25 @@ struct Walk2 {
     half = (PC(play) - 1) / 2.f, sizes[1] = PC(s0.y) - 1 - deepCount / 2, sizes[0] = PC(play) - PC(s0.y) - 1;
     enter = play & (s0.v0 | s0.v1) & ~H & ~(1ULL << 63);
     lone = rev64(~play);
-    starts = 0;
-    for (int f = 0; f < 64; f++) if (L.cost0[f] < loss + 250) starts |= 1ULL << f;
+    starts = 0, pairCount = 0;
+    {
+      int8_t n[64];
+      for (int i = 0; i < 64; i++) n[i] = play >> i & 1 ? (int)(s0.v0 >> i & 1) + 2 * (int)(s0.v1 >> i & 1) : 0;
+      u64 known[64] = {};
+      for (int i = fam->from; i < fam->from + fam->few; i++) {
+        const int k = i - fam->from;
+        if (pass && !(pass->paths[k / 64] >> k % 64 & 1)) continue;
+        const auto& x = F.paths[i];
+        float at[4];
+        Families::suffixLoss(x, n, out0, fam->end, at);
+        if (at[0] > loss + 250) continue;
+        for (int j = 0; j < 7; j += 2) if (j == 0 || x.cut[0] < 0 || j <= x.cut[0]) starts |= 1ULL << x.p[j];
+        if (at[0] < loss + 80 && x.cut[0] != 0 && !(known[x.p[0]] >> x.p[1] & 1) && pairCount + 2 <= 32) {
+          known[x.p[0]] |= 1ULL << x.p[1], known[x.p[1]] |= 1ULL << x.p[0];
+          pairs[pairCount][0] = x.p[0], pairs[pairCount++][1] = x.p[1], pairs[pairCount][0] = x.p[1], pairs[pairCount++][1] = x.p[0];
+        }
+      }
+    }
     cheapest = 1e9;
     for (u64 t = H & play; t; t &= t - 1) cheapest = min(cheapest, lossWithout(s0, __builtin_ctzll(t)) - loss);
     s0.pos = pos, s0.offset = offset0;
@@ -159,7 +188,7 @@ struct Walk2 {
     return best;
   }
   static u64 groupKey(const Pos& s) {
-    u64 h = s.y * 0x165667B19E3779F9ULL ^ (u64)(s.offset + 4 * s.more + 16 * s.stray + 64 * (s.strayAt + 1) + 8192 * s.mids + 65536 * (s.lost + 1) + (1 << 24) * (s.high + 1)) * 0xD6E8FEB86659FD93ULL;
+    u64 h = s.y * 0x165667B19E3779F9ULL ^ (u64)(s.offset + 4 * s.more + 16 * s.stray + 64 * (s.strayAt + 1) + 8192 * s.mids + (1 << 24) * (s.high + 1)) * 0xD6E8FEB86659FD93ULL ^ s.lost * 0x9FB21C651E98DF25ULL;
     u64 a, b = 0;
     memcpy(&a, s.depth, 8), memcpy(&b, s.depth + 8, Pos::DEEP - 8);
     h ^= (a * 0x9E3779B97F4A7C15ULL ^ b) * 0xA0761D6478BD642FULL;
@@ -183,7 +212,10 @@ struct Walk2 {
       for (int k = 0; k < a.n; k++) jump(at = a.q[k]);
       if (a.kind == WAIT) wait++;
       else if (a.kind == END) jump(a.at);
-      else {
+      else if (a.kind == PIECE) {
+        jump(a.at);
+        for (int k = 0; k < a.times; k++) wait = k ? 4 : a.levels, jump(a.b), wait = k + 1 < a.times ? 4 : a.last, jump(at = k + 1 < a.times ? a.at : a.exit);
+      } else {
         if (a.at != at) jump(a.at);
         wait = a.levels;
         jump(at = a.exit);
@@ -193,23 +225,25 @@ struct Walk2 {
   }
 
   struct Losses { float loss, cost0[64]; };
-  // what the dance loses with these visits left; lost: a square that is out of play
-  const Losses& losses(u64 v0, u64 v1, int lost) {
+  // what the dance loses with these visits left; lost: squares out of play
+  const Losses& losses(u64 v0, u64 v1, u64 lost) {
     if (cacheOf != fam || cachePass != pass || cacheOut != out0 || cache.size() > 20000) cache.clear(), cacheOf = fam, cachePass = pass, cacheOut = out0;
     const u64 a = v0 & H & play, b = v1 & H & play;
-    u64 key = (a * 0x9E3779B97F4A7C15ULL) ^ ((b + 5) * 0xC2B2AE3D27D4EB4FULL) ^ (u64)(lost + 1) * 0xD6E8FEB86659FD93ULL;
+    u64 key = (a * 0x9E3779B97F4A7C15ULL) ^ ((b + 5) * 0xC2B2AE3D27D4EB4FULL) ^ lost * 0xD6E8FEB86659FD93ULL;
     auto it = cache.find(key);
     if (it != cache.end()) return it->second;
     Losses& c = cache[key];
     fill(c.cost0, c.cost0 + 64, 1e9f);
     int8_t n[64];
     for (int i = 0; i < 64; i++) n[i] = (a >> i & 1) + 2 * (b >> i & 1);
-    const u64 out = out0 | (lost >= 0 ? 1ULL << lost : 0);
+    const u64 out = out0 | lost;
     for (int i = fam->from; i < fam->from + fam->few; i++) {
       const int k = i - fam->from;
       if (pass && !(pass->paths[k / 64] >> k % 64 & 1)) continue;
       const auto& x = all->paths[i];
-      c.cost0[x.p[0]] = min(c.cost0[x.p[0]], Families::pathLoss(x, n, out, fam->end));
+      float at[4];
+      Families::suffixLoss(x, n, out, fam->end, at);
+      for (int j = 0; j < 4; j++) c.cost0[x.p[2 * j]] = min(c.cost0[x.p[2 * j]], at[j]);
     }
     c.loss = *min_element(c.cost0, c.cost0 + 64);
     return c;
@@ -229,9 +263,12 @@ struct Walk2 {
   const Families::Family::Pass* pass = nullptr;
   u64 above = 0;
   u64 H, play, between, enter, lone, limited, top, starts, out0 = 0;
+  int8_t pairs[32][2];  // first squares of good paths, for pieces of the dance
+  int pairCount = 0;
   int p0, offset0, start;
   float cheapest;  // the smallest loss for one dance visit
   float half, sizes[2];  // average minutes of a wait; squares that sink with the first upper group / the other one, without the opposite
+  static int moreRow(int more) { return more < 4 ? more : 2 + (more & 1); }  // the network knows up to 3 exchanges
   static float ahead(int more) { return 3.f * (more & 1); }  // a wait makes the group larger that sinks at the next exchange
   Pos s0;
   int deepCount = 0;
@@ -257,18 +294,18 @@ struct Walk2 {
   alignas(64) float parentSum[WalkNet2::D1], turnedSum[WalkNet2::D1];  // sums of the rows of all squares; the second one after an exchange
   bool turnedKnown = false;
 
-  u64 inPlay(const Pos& s) const { return s.lost >= 0 ? play & ~(1ULL << s.lost) : play; }
+  u64 inPlay(const Pos& s) const { return play & ~s.lost; }
   u64 upper(const Pos& s) const { return (s.up ? s.y : ~s.y) & inPlay(s); }
   // bit P: the opposite of P ends in the wrong group if P gets no more wait
-  u64 wrong(const Pos& s, u64 oppUp) const { return limited & ~loneNow(s) & ((s.more & 1 ? ~oppUp : oppUp) ^ top); }
-  u64 loneNow(const Pos& s) const { return s.lost >= 0 ? lone | 1ULL << (63 - s.lost) : lone; }
+  u64 wrong(const Pos& s, u64 oppUp) const { return limited & ~loneNow(s) & ~rev64(H & ~(s.v0 | s.v1)) & ((s.more & 1 ? ~oppUp : oppUp) ^ top); }
+  u64 loneNow(const Pos& s) const { return lone | rev64(s.lost); }
 
   int rowOf(const Pos& s, int q, u64 up, u64 oppUp, u64 alone) const {
     const u64 b = 1ULL << q;
     const int t = (up & b ? 7 : 0) + (alone & b ? 6 : limited & b ? (top & b ? 2 : 0) + ((oppUp & b) != 0) : 4 + ((oppUp & b) != 0));
-    return WalkNet2::row(q, t, (int)(s.v0 >> q & 1) + 2 * (int)(s.v1 >> q & 1), min<int>(3, s.more));
+    return WalkNet2::row(q, t, (int)(s.v0 >> q & 1) + 2 * (int)(s.v1 >> q & 1), moreRow(s.more));
   }
-  int placeOf(const Pos& s) const { return WalkNet2::place(s.pos, s.offset, s.waited, s.mids > 0, min<int>(3, s.more)); }
+  int placeOf(const Pos& s) const { return WalkNet2::place(s.pos, s.offset, s.waited, s.mids > 0, moreRow(s.more)); }
   template <class E> void rows(const Pos& s, E&& use) const {
     const u64 up = upper(s), oppUp = rev64(up), alone = loneNow(s) | rev64(deepNow(s));
     for (u64 t = enter; t; t &= t - 1) use(rowOf(s, __builtin_ctzll(t), up, oppUp, alone));
@@ -370,19 +407,28 @@ struct Walk2 {
       if (s.high == 2 && d == 2) ok = 0;
       if (s.high > 2) return;
     }
-    const bool still = !s.stray && d == 1 && !s.mids && !s.high;
-    const float mean = half - PC(deep) / 2.f;
+    const bool still = !s.stray && (d == 1 || chains) && !s.mids && !s.high;
+    const bool onDance = H >> s.pos & 1 && s.act >= 0;  // came here for an exchange; the visit is still to be paid
+    const float mean = half - (PC(deep) + PC(s.lost)) / 2.f;
     u64 swaps = 0, ends = 0;  // squares for an exchange (or from which a dance square for it is one jump away) / for the start of the dance
     u64 swapHere = 0, swapNext = 0;
     if (still && more) {
       swapHere = up & enter & (alone | rev64((s.v0 | s.v1) & in));
-      for (u64 t = H & up & (s.v0 | s.v1); t; t &= t - 1) { const int m = __builtin_ctzll(t); swapNext |= (KNIGHT[m] & up) | (STEP2[m] & lo); }
+      for (u64 t = H & up & (s.v0 | s.v1); t; t &= t - 1) { const int m = __builtin_ctzll(t); swapNext |= (KNIGHT[m] & up) | ((d == 1 ? STEP2[m] : STEP1[m]) & lo); }
       swaps = (swapHere | swapNext) & (enter | here1);
     }
     if (still && !more && !deep)
-      for (u64 t = starts & up; t; t &= t - 1) { const int f = __builtin_ctzll(t); ends |= (KNIGHT[f] & up) | (STEP2[f] & lo); }
+      for (u64 t = starts & up; t; t &= t - 1) { const int f = __builtin_ctzll(t); ends |= (KNIGHT[f] & up) | ((d == 1 ? STEP2[f] : STEP1[f]) & lo); }
     ends &= enter | here1;
-    const u64 goals = ok | fetch | swaps | ends | downFrom;
+    // pieces of the dance: from where the knight gets to the first square of a pair
+    u64 pieceFrom = 0;
+    if (pieces && still && !deep && !onDance)
+      for (int k = 0; k < pairCount; k++) {
+        const int A = pairs[k][0], B = pairs[k][1];
+        if ((up >> A & 1) && (lo >> B & 1) && left(s, A) && left(s, B)) pieceFrom |= (KNIGHT[A] & up) | ((d == 1 ? STEP2[A] : STEP1[A]) & lo);
+      }
+    pieceFrom &= enter | here1;
+    const u64 goals = ok | fetch | swaps | ends | downFrom | pieceFrom;
     const u64 last = s.v0 & ~s.v1, need = needed & last, other = last & ~need;
     u64 found = 0;
     auto go = [&](int at) { const u64 mine = up >> at & 1 ? up : lo; return (KNIGHT[at] & mine) | ((d == 1 ? STEP2[at] : STEP1[at]) & ~mine & in); };
@@ -411,7 +457,8 @@ struct Walk2 {
       }
     };
     const Path here{0, {}, 0};
-    if ((!s.waited ? goals : ends | fetch | swapNext | downFrom) & here1) arrive(here, s.pos);
+    if (!onDance) {
+    if ((!s.waited ? goals : ends | fetch | swapNext | downFrom | pieceFrom) & here1) arrive(here, s.pos);
     walkOn(walkOn, here, s.pos, open, jumps);
     for (int length = jumps + 1; length <= longest; length++) {
       const u64 missing = needed & ok & ~found;
@@ -433,14 +480,15 @@ struct Walk2 {
       };
       far(far, here, s.pos, open);
     }
+    }
     auto follow = [](Pos& u, const Path& p) { for (int k = 0; k < p.n; k++) useVisit(u.v0, u.v1, p.q[k]); };
     auto act = [](const Path& p, int kind, int at, int levels, int exit) { Act a{p.n, (int8_t)kind, {}, (int8_t)at, (int8_t)levels, (int8_t)exit}; memcpy(a.q, p.q, sizeof a.q); return a; };
     for (u64 t = found & ends; t; t &= t - 1) {
       const int at = __builtin_ctzll(t);
-      const float base = s.value - WRONG * PC(miss);
+      const float base = s.value - WRONG * PC(miss) + (d == 2 ? PC(up) - 1 : 0);  // at offset 2 the first wait has a level more
       if (base <= best) break;
       const Losses& L = losses(s.v0, s.v1, s.lost);
-      for (u64 k = starts & up & (up >> at & 1 ? KNIGHT[at] : STEP2[at]); k; k &= k - 1) {
+      for (u64 k = starts & up & (up >> at & 1 ? KNIGHT[at] : d == 1 ? STEP2[at] : STEP1[at]); k; k &= k - 1) {
         const int f = __builtin_ctzll(k);
         const float x = base + L.loss - loss - L.cost0[f];  // value has already paid for the visits used since the start
         if (x <= best || L.cost0[f] > 1e8) continue;
@@ -536,24 +584,71 @@ struct Walk2 {
         }
       }
     }
-    if (!swaps) return;
+    if (found & pieceFrom)
+      for (int k = 0; k < pairCount; k++) {
+        const int A = pairs[k][0], B = pairs[k][1], OA = 63 - A, OB = 63 - B;
+        if (!(up >> A & 1) || !(lo >> B & 1)) continue;
+        const int most = min(left(s, A), left(s, B));
+        if (most < 1) continue;
+        // the two nearest squares from which A is one jump away
+        const u64 from = found & ((KNIGHT[A] & up) | ((d == 1 ? STEP2[A] : STEP1[A]) & lo)) & (enter | here1);
+        if (!from) continue;
+        int near[2] = {-1, -1};
+        for (u64 t = from; t; t &= t - 1) {
+          const int q = __builtin_ctzll(t);
+          if (near[0] < 0 || ways[q].p[0].cost < ways[near[0]].p[0].cost) near[1] = near[0], near[0] = q;
+          else if (near[1] < 0 || ways[q].p[0].cost < ways[near[1]].p[0].cost) near[1] = q;
+        }
+        if (lossHere < 0) lossHere = losses(s.v0, s.v1, s.lost).loss;
+        const u64 both = ((alone >> A & 1) ? 0 : 1ULL << OA) | ((alone >> B & 1) ? 0 : 1ULL << OB);
+        if (OA == 63 || OB == 63 || PC(s.lost | both) > 6) continue;
+        const int upA = PC(up) - (int)(up >> OA & 1), loB = PC(lo & ~(1ULL << OA)) - (int)(lo >> OB & 1), up2 = PC(up & ~both), lo2 = PC(lo & ~both);
+        for (int times = 1; times <= most; times++) {
+          u64 v0 = s.v0, v1 = s.v1;
+          for (int j = 0; j < times; j++) useVisit(v0, v1, A), useVisit(v0, v1, B);
+          const float cost = losses(v0, v1, s.lost | both).loss - lossHere;
+          for (int last = 4; last >= 3; last--) {
+            const float minutes = (d + 2) * upA + 4 * (times - 1) * up2 + (times == 1 ? last * loB : 4 * loB + 4 * (times - 2) * lo2 + last * lo2);
+            if (minutes - cost < -pieceLoss) continue;
+            const int d2 = last - 2;
+            for (int n = 0; n < 2 && near[n] >= 0; n++) {
+              const Path& p = ways[near[n]].p[0];
+              Pos c = s;
+              follow(c, p);
+              for (int j = 0; j < times; j++) useVisit(c.v0, c.v1, A), useVisit(c.v0, c.v1, B);
+              c.v0 &= ~both, c.v1 &= ~both, c.lost |= both;
+              c.value += minutes - cost, c.offset = d2, c.waited = 0, c.mids = 0, c.midAt = -1;
+              u64 e = ((KNIGHT[B] & lo) | ((d2 == 2 ? STEP1[B] : STEP2[B]) & up)) & enter & (c.v0 | c.v1) & ~both;
+              for (; e; e &= e - 1) {
+                Pos u = c;
+                u.pos = __builtin_ctzll(e);
+                useVisit(u.v0, u.v1, u.pos);
+                Act x = act(p, PIECE, A, d + 2, u.pos);
+                x.b = B, x.times = times, x.last = last;
+                push(u, x, index);
+              }
+            }
+          }
+        }
+      }
+    if (!swaps && !onDance) return;
     // after the exchange: status of every opposite, and whether it can still end right
-    for (u64 t = found & swaps; t; t &= t - 1) {
+    for (u64 t = onDance ? here1 : found & swaps; t; t &= t - 1) {
       const int at = __builtin_ctzll(t);
       auto sinkOn = [&](int A, const Pos& c, float cost, const Path& p) {  // the upper group sinks while the knight stands on A
         const int O = 63 - A;
-        if (deep >> O & 1) return;
+        if ((deep >> O & 1) || !(swapOn >> A & 1)) return;
         const bool alive = !(alone >> A & 1), above = alive && (up >> O & 1);
         const u64 lower = up & ~(above ? 1ULL << O : 0), higher = lo;  // the groups afterwards
         // Can the dance square of this pair still end in the right group? After the fetch it stands in the upper group; given up, it stays in the lower one.
         const int P2 = H >> A & 1 ? O : A;
         const bool pairLimited = limited >> P2 & 1, wantTop = top >> P2 & 1, turned = (more - 1) & 1;
         const bool okFetched = !pairLimited || wantTop != turned || (more > 1 && left(c, P2) > (P2 == O ? 1 : 0)), okGiven = !pairLimited || wantTop == turned;
-        for (int levels = 3; levels >= 2; levels--) {
-          const int d2 = levels - 1;
+        for (int levels = d + 2; levels >= d + 1; levels--) {
+          const int d2 = levels - d;
           for (int mode = 0; mode < 2; mode++) {  // 0: the opposite is fetched later, or is out of play already; 1: it is given up
-            if (alive && !mode && ((!above && levels == 3) || !left(c, O) || O == 63 || !okFetched)) continue;
-            if (mode && (!alive || !(H >> A & 1) || O == 63 || s.lost >= 0 || !okGiven)) continue;
+            if (alive && !mode && ((d == 1 ? !above && levels == 3 : !above || levels == 3) || !left(c, O) || O == 63 || !okFetched)) continue;
+            if (mode && (!alive || !(H >> A & 1) || O == 63 || PC(s.lost) >= mostLost || !okGiven)) continue;
             float lose = cost;
             if (alive && !mode && (H >> O & 1)) {  // the visit that will fetch it is paid now
               lose += extraLoss(O);
@@ -561,15 +656,17 @@ struct Walk2 {
             }
             if (mode) {
               u64 v0 = c.v0, v1 = c.v1;
-              lose += losses(v0, v1, O).loss - losses(v0, v1, s.lost).loss;
+              lose += losses(v0, v1, s.lost | 1ULL << O).loss - losses(v0, v1, s.lost).loss;
               if (lose > 330) continue;
             }
-            u64 e = ((KNIGHT[A] & lower) | ((d2 == 2 ? STEP1[A] : STEP2[A]) & higher)) & enter & (c.v0 | c.v1);
+            const u64 beside = (d2 == 2 ? STEP1[A] : STEP2[A]) & higher & (c.v0 | c.v1);
+            u64 e = (((KNIGHT[A] & lower) & (c.v0 | c.v1)) | beside) & enter;
+            if (chains && more > 1 && (mode || !alive) && !deep) e |= beside & H;
             if (alive) e &= ~(1ULL << O);
             for (; e; e &= e - 1) {
               const int Q = __builtin_ctzll(e);
               Pos u = c;
-              useVisit(u.v0, u.v1, Q);
+              if (!(H >> Q & 1)) useVisit(u.v0, u.v1, Q);
               u.value += 3 * sizes[(int)s.up] + 3 + (levels - 3) * (PC(up) - above) - lose;
               u.pos = Q, u.waited = 0, u.offset = d2, u.more = more - 1, u.up = !s.up;
               if (deep)
@@ -581,13 +678,21 @@ struct Walk2 {
                   if (left2 >= 0) u.y = u.up ? u.y & ~bit : u.y | bit;
                   else { u.y = u.up ? u.y | bit : u.y & ~bit, u.mids++; if (enter & bit) u.midAt = deepAt[k]; }
                 }
-              if (alive && !mode) u.stray = above ? 1 : 2, u.strayAt = O;
-              if (mode) u.lost = O;
+              if (alive && !mode) u.stray = d == 1 && above ? 1 : 2, u.strayAt = O;
+              if (mode) u.lost |= 1ULL << O;
               push(u, act(p, EXCHANGE, A, levels, Q), index);
             }
           }
         }
       };
+      if (onDance) {
+        const float cost = extraLoss(at);
+        if (cost > 200) return;
+        Pos c = s;
+        useVisit(c.v0, c.v1, at);
+        sinkOn(at, c, cost, here);
+        return;
+      }
       const Path* here2 = &ways[at].p[0];  // after a wait the knight has to leave the square and come back
       if (here2->n == 0 && s.waited) here2 = ways[at].n > 1 ? here2 + 1 : nullptr;
       if ((swapHere >> at & 1) && here2) {
@@ -599,7 +704,7 @@ struct Walk2 {
       const Path& p = ways[at].p[0];
       Pos b = s;
       follow(b, p);
-        for (u64 m2 = H & up & (b.v0 | b.v1) & ((up >> at & 1) ? KNIGHT[at] : STEP2[at]); m2; m2 &= m2 - 1) {
+        for (u64 m2 = H & up & (b.v0 | b.v1) & ((up >> at & 1) ? KNIGHT[at] : d == 1 ? STEP2[at] : STEP1[at]); m2; m2 &= m2 - 1) {
           const int m = __builtin_ctzll(m2);
           const float cost = extraLoss(m);
           if (cost > 200) continue;

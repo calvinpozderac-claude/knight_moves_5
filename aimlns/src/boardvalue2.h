@@ -65,6 +65,9 @@ struct WalkAny {
   static Weights plain() { return {true}; }
   const WalkNet2 *net = nullptr, *second = nullptr;  // second: another network, for a second opinion (boards.cpp)
   static inline int most = getenv("WALK_EXCHANGES") ? atoi(getenv("WALK_EXCHANGES")) : 1;  // exchanges allowed
+  static inline int only = getenv("WALK_ONLY") ? atoi(getenv("WALK_ONLY")) : 0;  // if set: exactly so many exchanges (or one less, if the family needs an even number)
+  // WALK_ONLY may also be a list like 3,5,1: then all of them are tried and the best one counts
+  static inline vector<int> list = [] { vector<int> r; stringstream ss(getenv("WALK_ONLY") ? getenv("WALK_ONLY") : ""); for (string x; getline(ss, x, ',');) r.push_back(stoi(x)); return r; }();
   static inline int from = 100;  // width from which on more than the usual number of exchanges is tried
   Walk2 part[2];
   int at = 0, exchanges = 0;
@@ -75,13 +78,16 @@ struct WalkAny {
 };
 static float predict(WalkAny& w, const Families& F, const State& s, const Board& b, int family, int width) {
   const int par = parityOf(b, F.list[family]);
+  static const bool strict = getenv("WALK_STRICT") != nullptr;  // with WALK_ONLY: no families that need the other parity
+  if (strict && par != 2 && (WalkAny::only & 1) != par) return w.best = -1e9;
   float top = -1e9;
   int now = 0;
   w.best = -1e9;
-  const int usual = par == 0 ? min(2, WalkAny::most) & ~1 : 1;
-  for (int k = 0; k < 4; k++) {
-    const int e = k == 0 ? usual : k - 1 < usual ? k - 1 : k;
-    if (e > max(1, WalkAny::most) || (par != 2 && (e & 1) != par) || (k && width < WalkAny::from)) continue;
+  const int usual = WalkAny::only ? WalkAny::only - (par != 2 && (WalkAny::only & 1) != par) : par == 0 ? min(2, WalkAny::most) & ~1 : 1;
+  for (int k = 0; k < (WalkAny::only ? (int)WalkAny::list.size() : 4); k++) {
+    const int e = WalkAny::only ? WalkAny::list[k] - (par != 2 && (WalkAny::list[k] & 1) != par) : k == 0 ? usual : k - 1 < usual ? k - 1 : k;
+    if (WalkAny::only && e < 0) continue;
+    if ((!WalkAny::only && e > max(1, WalkAny::most)) || (par != 2 && (e & 1) != par) || (k && !WalkAny::only && width < WalkAny::from)) continue;
     Walk2& x = w.part[now];
     x.net = w.net;
     x.noise = w.weights.plain ? 50 : 0;

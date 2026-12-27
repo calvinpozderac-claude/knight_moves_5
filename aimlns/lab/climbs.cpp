@@ -81,6 +81,18 @@ int main(int c, char** a) {
   // squares whose opposite may not be raised much, for example "c1 b4": at most 4 levels of waiting there
   u64 few = 0;
   for (string t = c > 11 ? a[11] : ""; t.size() >= 2; t = t.size() > 3 ? t.substr(3) : "") few |= 1ULL << ((t[1] - '1') * 8 + t[0] - 'a');
+  // LIMITS in the environment: most visits of single squares, and a set of dance squares (hex) that may not be used unless named, for example
+  // LIMITS=dance=3f3f3f0f0f030300,f8=1,a1=2
+  int limit[64];
+  fill(limit, limit + 64, 3);
+  if (const char* e = getenv("LIMITS")) {
+    stringstream ss(e);
+    for (string x; getline(ss, x, ',');) {
+      const string v = x.substr(x.find('=') + 1);
+      if (x.compare(0, 6, "dance=") == 0) { for (u64 t = strtoull(v.c_str(), nullptr, 16); t; t &= t - 1) limit[__builtin_ctzll(t)] = 0; }
+      else limit[(x[1] - '1') * 8 + x[0] - 'a'] = stoi(v);
+    }
+  }
   initTables();
   State s0 = startState();
   Pos p0;
@@ -106,6 +118,7 @@ int main(int c, char** a) {
           for (int i = 0; i < 64; i++) n += s.z[i] == A && i != O;
           for (int q : neighbours[P]) {
             if (q == 63 || !((s.b0 | s.b1) >> q & 1)) continue;
+            if (limit[q] < 3 && 3 - (int)(s.b0 >> q & 1) - 2 * (int)(s.b1 >> q & 1) >= limit[q]) continue;
             int k = jumpType[P][q] == 1 ? 2 : jumpType[P][q] == 2 ? 1 : 0, ds[20], nd = 0;
             if (s.z[q] == A) {
               if (k) continue;

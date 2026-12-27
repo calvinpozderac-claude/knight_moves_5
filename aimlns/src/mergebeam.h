@@ -197,7 +197,7 @@ struct MergeBeam {
     struct Option {
       int8_t D;
       uint8_t q;
-    } list[96];
+    } list[256];
     int count = 0;
     for (int q : neighbours[P]) {
       if (q == 63 || !visitsLeft(pp, q)) continue;

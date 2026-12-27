@@ -252,7 +252,7 @@ int main(int argc, char** argv) {
   }
   Families F;
   F.build();
-  const int threads = num("threads", 24), most = num("exchanges", 3), wide = num("width", 1500), teach = num("teach", 1);
+  const int threads = num("threads", 24), most = num("exchanges", 3), wide = num("width", 1500), teach = num("teach", 1), only = num("only", 0);  // only: exactly so many exchanges
   const float least = num("min", .8);
   vector<Sample> samples;
   const string out = mode == "rank" ? files.back() : "";
@@ -272,6 +272,8 @@ int main(int argc, char** argv) {
   for (int k = 0; k < (int)F.list.size(); k++) if (F.list[k].lastUp && !F.list[k].breaks) longer.push_back(k);
   ofstream f;
   if (mode == "rank") f.open(out, ios::binary | ios::app);
+  vector<int> mix;  // --mix 3,5: numbers of exchanges, one of them at random for every walk
+  { stringstream ss(text("mix", "")); for (string x; getline(ss, x, ',');) mix.push_back(stoi(x)); }
   mutex mu;
   long total = 0, whole = 0, walks = 0, taught = 0, lostT = 0, better[4] = {}, tried[4] = {};
   double gap = 0, sum[4] = {};
@@ -295,8 +297,8 @@ int main(int argc, char** argv) {
         u64 gone;
         Lab2::board(s, z, visits, gone);
         const bool h8low = z[63] == 0;
-        int e = most > 1 && rng(r) % 3 ? 2 + rng(r) % 2 : 1;
-        if (e == 2) {  // the family of 31 squares that loses least of 40
+        int e = !mix.empty() ? mix[rng(r) % mix.size()] : only ? only : most > 1 && rng(r) % 3 ? 2 + rng(r) % 2 : 1;
+        if (e == 2 && family >= 0 && h8low == !F.list[family].lastUp) {  // the family needs an odd number: take the one of 31 squares that loses least of 40
           float low = 1e9;
           for (int k = 0; k < 40; k++) {
             const int c = longer[rng(r) % longer.size()];

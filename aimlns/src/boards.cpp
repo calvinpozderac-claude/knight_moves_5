@@ -99,6 +99,7 @@ struct Search {
   unordered_set<int> focus;    // these families; empty: all. Guarded by mu
   map<int, double> attention;  // thread minutes spent on a family so far
   int focusRound = 0;
+  unordered_set<u64> avoidLike;  // climbs with the same heights as those of the tours in a file
   vector<string> avoidClimbs;  // parts of climbs (waits as in archive.txt) that the pools do not take
   int breaks = 8;              // for so many sets of dance squares, paths with breaks are allowed too
   int maxBreaks = 2;
@@ -106,6 +107,9 @@ struct Search {
   string only;              // the same for a list of families, for example 3f3f0f0f0f0f0300/4040000:f8,...
   unordered_set<int> onlyFamilies;
   string without;       // sets of dance squares that no pool takes, with all their breaks, to see what else there is: 3f3f3f0f0f030300,...
+  int openMost = 3;      // longest wait of the merge before a jump inside the sinking group
+  int leastSquares = 0;  // families with fewer dance squares are left out too
+  string freePair;       // squares, for example d4,d5: only families whose dance uses neither one of them nor its opposite
   vector<char> banned;  // by family
   bool isBanned(int family) const { return !banned.empty() && family < (int)banned.size() && banned[family]; }
   float leastMinutes = -1e9, mostMinutes = 1e9;  // the same for the minutes of a board, as if it had come at jump 47
@@ -241,6 +245,7 @@ struct Search {
 
   // ---- pools; callers hold mu ----
   bool isAvoided(const Line& x) const {  // begins with a climb that the search shall leave out
+    if (!avoidLike.empty() && avoidLike.count(x.climb ? x.climb : climbOf(x.moves))) return true;
     if (avoidClimbs.empty()) return false;
     string waits;
     climbOf(x.moves, &waits);
@@ -878,7 +883,8 @@ struct Search {
       mb.keep = pick({2, 3, 4});
       mb.noise = pick({.1f, .3f, 1});
       mb.perShape = p.perShape;
-      mb.openDepth = pick({2, 3, 3});
+      mb.openDepth = openMost > 3 ? pick({3, (3 + openMost) / 2, openMost, openMost}) : pick({2, 3, 3});
+      mb.openTotal = max(4, mb.openDepth + 2);
       bool small = steered && ahead && U() < steeredShare;
       if (ahead) {
         p.width = pick({700, 1400, 2500, 4000});
@@ -1379,10 +1385,17 @@ struct Search {
       if (family < 0) say("unknown family " + x);
       if (family >= 0) onlyFamilies.insert(family);
     }
-    if (!without.empty()) {
+    if (!without.empty() || leastSquares || !freePair.empty()) {
       stringstream sets(without);
       banned.assign(F.list.size(), 0);
       int n = 0;
+      for (size_t k = 0; k < F.list.size(); k++) if (F.list[k].m < leastSquares) n++, banned[k] = 1;
+      if (!freePair.empty())
+        for (size_t k = 0; k < F.list.size(); k++) {
+          bool any = false;
+          for (size_t i = 0; i + 1 < freePair.size(); i += 3) { const int q = (freePair[i + 1] - '1') * 8 + freePair[i] - 'a'; any |= !(F.list[k].squares >> q & 1) && !(F.list[k].squares >> (63 - q) & 1); }
+          if (!any && !banned[k]) n++, banned[k] = 1;
+        }
       for (string x; getline(sets, x, ',');)
         for (size_t k = 0; k < F.list.size(); k++) if (F.list[k].squares == strtoull(x.c_str(), nullptr, 16)) n += !banned[k], banned[k] = 1;
       say(to_string(n) + " families are left out");
@@ -1488,7 +1501,11 @@ int main(int argc, char** argv) {
       s->onlyBreaks = stoi(v);
     else if (a == "--only")
       s->only = v;
-    else if (a == "--avoid-climb")
+    else if (a == "--avoid-like") {
+      initTables();
+      ifstream f(v);
+      for (string row; getline(f, row);) if (!row.empty() && row[0] != '#') if (const u64 c = climbOf(parseMoves(row))) s->avoidLike.insert(c);
+    } else if (a == "--avoid-climb")
       s->avoidClimbs.push_back(v);
     else if (a == "--focus")
       s->focusSize = stoi(v);
@@ -1516,6 +1533,12 @@ int main(int argc, char** argv) {
       s->onlyLast = v;
     else if (a == "--without")
       s->without = v;
+    else if (a == "--least-squares")
+      s->leastSquares = stoi(v);
+    else if (a == "--free-pair")
+      s->freePair = v;
+    else if (a == "--open")
+      s->openMost = stoi(v);
     else if (a == "--fast")
       s->fast = stoi(v);
     else if (a == "--relax")

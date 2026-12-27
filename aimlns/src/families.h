@@ -344,14 +344,40 @@ struct Families {
     return IDEAL + extra - f[m][0];
   }
 
-  // how often each edge of the path is used in the best dance (1, 3 or 5); false if a square has no visit left
-  static bool pattern(const Path& x, const int8_t* n, int* edge) {
+  // Like pathLoss, but the dance may also begin further along the path: at[k] if it begins on square number 2k (0, 2, 4, 6). The squares before that are left
+  // out, with the visits they still have. A square without visits left can only be left out.
+  static void suffixLoss(const Path& x, const int8_t* n, u64 out, int end, float* at) {
+    const float NO = -1e6;
+    const int m = x.m;
+    float b[33][3], extra = endLoss(end);
+    int8_t ix[64];
+    memset(ix, -1, sizeof ix);
+    b[m][0] = 0, b[m][1] = b[m][2] = NO;
+    for (int i = m - 1; i >= 0; i--) {
+      ix[x.p[i]] = i;
+      const int v = n[x.p[i]];
+      const float w = 126 - 2 * i, *a = b[i + 1];
+      float* o = b[i];
+      if (v >= 3) o[0] = max(a[0] + w, max(a[1] + 2 * w, a[2] + 3 * w)), o[1] = max(a[0] + 2 * w, a[1] + 3 * w), o[2] = a[0] + 3 * w;
+      else if (v == 2) o[0] = max(a[0] + w, a[1] + 2 * w), o[1] = a[0] + 2 * w, o[2] = NO;
+      else o[0] = v == 1 ? a[0] + w : NO, o[1] = o[2] = NO;
+      if (i > 0 && x.isCut(i - 1)) o[1] = o[2] = NO;
+    }
+    for (u64 t = out; t; t &= t - 1) {
+      const int q = __builtin_ctzll(t);
+      extra += ix[63 - q] >= 0 ? 6 * ix[63 - q] : ix[q] >= 0 ? 6 * ix[q] : 176;
+    }
+    for (int k = 0; k < 4; k++) at[k] = b[2 * k][0] > -1e5 && (x.cut[0] < 0 || 2 * k <= x.cut[0]) ? IDEAL + extra - b[2 * k][0] : 1e6f;
+  }
+
+  // how often each edge of the path is used in the best dance (1, 3 or 5); false if a square has no visit left. The dance begins on square number `start`.
+  static bool pattern(const Path& x, const int8_t* n, int* edge, int start = 0) {
     float f[33][3];
     int8_t from[33][3];
     const int m = x.m;
-    f[0][0] = 0;
-    f[0][1] = f[0][2] = -1e6;
-    for (int i = 0; i < m; i++) {
+    f[start][0] = 0;
+    f[start][1] = f[start][2] = -1e6;
+    for (int i = start; i < m; i++) {
       int k = n[x.p[i]];
       if (k <= 0) return false;
       for (int o = 0; o < 3; o++) {
@@ -368,7 +394,7 @@ struct Families {
       if (x.isCut(i)) f[i + 1][1] = f[i + 1][2] = -1e6;
     }
     if (f[m][0] < 0) return false;
-    for (int i = m, o = 0; i > 0; i--) {
+    for (int i = m, o = 0; i > start; i--) {
       if (i < m) edge[i - 1] = 2 * o + 1;
       o = from[i][o];
     }

@@ -35,11 +35,11 @@ build/openings: src/openings.cpp $(HEADERS)
 	$(CXX) $(CXXFLAGS) -std=c++17 -pthread -o $@ src/openings.cpp
 
 # the experiments of 2026-12-26, see lab/ (every file says what it does and how to call it)
-LAB = climbs ways rewalk reroute profile middle around bigbeam ideal caps flips extra splits finish walktest walkgap walkgap2 walkvar walk2test early gap deepwalk
+LAB = climbs ways rewalk reroute profile middle around bigbeam ideal caps flips extra splits finish walktest walkgap walkgap2 walkvar walk2test early gap deepwalk count31 famloss
 # the same with the general walk solver (src/walk2.h); boards2 is the search to use since 2026-12-26
 GENERAL = bigbeam2 reroute2 middle2 caps2 ideal2 flips2 extra2
 NEW2 = src/walk2.h src/walknet2.h src/boardvalue2.h
-lab: $(addprefix build/,$(LAB)) general
+lab: $(addprefix build/,$(LAB)) build/ladders build/shortclimb general
 general: build/boards2 build/walklab2 build/relax build/beamvar $(addprefix build/,$(GENERAL))
 build/boards2: src/boards.cpp $(NEW) $(NEW2) $(HEADERS)
 	mkdir -p build
@@ -53,9 +53,9 @@ build/relax build/beamvar: build/%: lab/%.cpp $(NEW) $(NEW2) $(HEADERS)
 $(addprefix build/,$(GENERAL)): build/%2: lab/%.cpp $(NEW) $(NEW2) $(HEADERS)
 	mkdir -p build
 	$(CXX) $(BOARDFLAGS) -std=c++17 -pthread -DGENERAL -o $@ $<
-build/climbs: lab/climbs.cpp $(HEADERS)
+build/climbs build/ladders build/shortclimb: build/%: lab/%.cpp $(HEADERS)
 	mkdir -p build
-	$(CXX) $(CXXFLAGS) -std=c++17 -pthread -o $@ lab/climbs.cpp
+	$(CXX) $(CXXFLAGS) -std=c++17 -pthread -o $@ $<
 $(addprefix build/,$(filter-out climbs,$(LAB))): build/%: lab/%.cpp $(NEW) $(NEW2) $(HEADERS)
 	mkdir -p build
 	$(CXX) $(BOARDFLAGS) -std=c++17 -pthread -o $@ $<
