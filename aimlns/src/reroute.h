@@ -27,7 +27,7 @@ struct Reroute {
     return h ^ m.size();
   }
   // w must have its network; minutes below `least` are not of interest
-  void run(const Families& F, Walk& w, const ValueNet& vn, const vector<Move>& line, int family, float least, u64& r) {
+  void run(const Families& F, AnyWalk& w, const ValueNet& vn, const vector<Move>& line, int family, float least, u64& r) {
     value = 0, ways = 0;
     struct Sit { int q, D, len; };
     vector<Sit> sits{{0, 0, 0}};

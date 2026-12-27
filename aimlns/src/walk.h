@@ -70,10 +70,12 @@ struct Walk {
 
   double best;  // minutes of the walk minus the losses of the dance, or -1e9
   int first;    // square of the first sit, set by steps()
+  float bonus = 0;  // see --relax in boards.cpp
   // The square left behind by an exchange may be fetched later: after one wait of each group it stands 2 above the upper
   // group, and a wait of 2 levels there brings both squares of its pair into that group. Saves jumps without a wait.
   static inline bool delayed = getenv("WALK_IMMEDIATE") == nullptr;  // on: a third of 2,400 boards gained
   static inline bool wide = getenv("WALK_WIDE") != nullptr;  // off: it helped 11 of 2,400 boards, none near the top
+  static inline bool shorter = getenv("WALK_LONG") == nullptr;  // exchanges of 2 levels (SHORT)
   float loss;   // smallest loss of a dance if the walk itself cost no dance visit
 
   // position to start from; vis: visits left without the current stay, out: points out of play, keep: squares where a
@@ -284,9 +286,9 @@ struct Walk {
       else if (a.kind == END)
         jump(a.x);
       else if (a.kind == FETCH) {
-        jump(a.x / 64);
-        wait = 2;
-        jump(a.x % 64);
+        jump(a.x / 256);
+        wait = a.x % 4;
+        jump(a.x / 4 % 64);
       } else {
         const Exchange& x = exchanges[a.x / LIST][a.x % LIST];
         if (x.kind == SIT || x.kind == REVERSE || x.kind == LATER_REVERSE || x.kind == SHORT_REVERSE) jump(x.m);
@@ -316,9 +318,11 @@ struct Walk {
   enum { WAIT = 0, EXCHANGE = 1, END = 2, FETCH = 3 };
   // REVERSE: like REPAIR with the parts of the pair exchanged. The knight sinks the group on dance square m and then
   // goes to the opposite of m, which stood in the upper group too.
-  // LATER, LATER_REVERSE: the same two, but the square left behind is fetched later (act FETCH, x = square * 64 + exit)
-  // SHORT, SHORT_REVERSE: like those, but the opposite stood in the lower group and the exchange has only 2 levels. The
-  // square left behind is then 2 above the new upper group at once and can be fetched after one wait of the lower group.
+  // LATER, LATER_REVERSE: the same two, but the square left behind is fetched later (act FETCH, x = (square * 64 + exit) * 4 + levels)
+  // SHORT, SHORT_REVERSE: like those, but the exchange has only 2 levels and the second part begins with a wait of the
+  // lower group. The square left behind is 1 above the new upper group, or 2 if it stood in the lower group before.
+  // When can it be fetched? Its pair needs heights that add up to 0 or less, counted from the upper group: with the
+  // groups 2 apart at 1 or 2 above, with the groups 1 apart at 1 above. Every wait of the upper group adds 1.
   enum { REPAIR = 1, SIT = 2, LONE = 3, REVERSE = 4, LATER = 5, LATER_REVERSE = 6, SHORT = 7, SHORT_REVERSE = 8 };
   struct Exchange {
     int kind, m, exit, n;
@@ -526,7 +530,7 @@ struct Walk {
           if (delayed && !kind3)
             for (int Q : neighbours[P])
               if ((enter >> Q & 1) && visits[Q] > 0 && Q != O && fits(P, Q, label[Q] == 0, to)) add(P, plain(LATER, O, Q));
-          if (delayed && !kind3 && label[O] == 1)
+          if (delayed && shorter && !kind3)
             for (int Q : neighbours[P])
               if ((enter >> Q & 1) && visits[Q] > 0 && Q != O && fits(P, Q, label[Q] == 0, 1)) {
                 Exchange x{SHORT, O, Q, 0, {}, 0};
@@ -546,7 +550,7 @@ struct Walk {
         if (current->minC[m] <= 200 && (label[m] == 0 || ((walk & ~lone) >> O & 1)))
           for (int Q : neighbours[m])
             if ((enter >> Q & 1) && Q != O && visits[Q] > 0 && fits(m, Q, label[Q] == 0, to)) before(plain(SIT, m, Q));
-        if (delayed && !kind3 && current->minR[m] <= 200 && ((walk & ~H) >> O & 1) && O && label[O] == 1 && visits[O] > 0)
+        if (delayed && shorter && !kind3 && current->minR[m] <= 200 && ((walk & ~H) >> O & 1) && O && visits[O] > 0)
           for (int Q : neighbours[m])
             if ((enter >> Q & 1) && visits[Q] > 0 && Q != O && fits(m, Q, label[Q] == 0, 1)) {
               Exchange x{SHORT_REVERSE, m, Q, 0, {}, 0};
@@ -707,7 +711,13 @@ struct Walk {
     }
     ok &= (s.offset == 2 ? upper : walk & ~upper) & ~gone;
     u64 fetch = 0;  // squares next to the one left behind
-    if (s.stray == 2 && s.offset == 2) ok = 0, fetch = STEP1[s.strayAt] & upper & ~gone;
+    if (s.stray) {
+      const u64 one = STEP1[s.strayAt], two = STEP2[s.strayAt];
+      if (s.offset == 2 && s.stray == 2) fetch = one & upper, ok = 0;  // one more wait would lift it out of reach
+      if (s.offset == 2 && s.stray == 1 && s.mid) fetch = two & upper;  // without a wait since: see REPAIR
+      if (s.offset == 1 && s.stray == 1) fetch = (two & upper) | (one & walk & ~upper);
+      fetch &= ~gone;
+    }
     if (!s.swapped)
       ok &= ~both | s.v1 | (s.waited ? 0 : (1ULL << s.pos) & s.v0);  // such a square needs another visit later
     // where the knight can go without waiting, all short paths, the cheapest ones for every square of interest
@@ -802,7 +812,7 @@ struct Walk {
         u.offset = 3 - s.offset;
         u.waited = 1;
         u.mid = s.offset == 1 && !(lone >> Q & 1);
-        if (s.stray == 1) u.stray = 2;  // only the upper group can have sunk
+        if (s.stray && s.offset == 2) u.stray = s.stray + 1;
         Act a{p.n, WAIT, {}, 0};
         memcpy(a.q, p.q, sizeof a.q);
         push(u, a, index);
@@ -816,16 +826,21 @@ struct Walk {
         follow(b, p);
         if (!left(b, O)) continue;
         useVisit(b.v0, b.v1, O);
-        for (u64 e = ((KNIGHT[O] & upper) | (STEP1[O] & walk & ~upper)) & enter & (b.v0 | b.v1) & ~gone; e; e &= e - 1) {
-          Pos u = b;
-          const int Q = __builtin_ctzll(e);
-          if (Q == 63 - O) continue;
-          useVisit(u.v0, u.v1, Q);
-          u.value += 2;
-          u.pos = Q, u.waited = 0, u.stray = 0, u.strayAt = -1;
-          Act a{p.n, FETCH, {}, O * 64 + Q};
-          memcpy(a.q, p.q, sizeof a.q);
-          push(u, a, index);
+        const u64 lower = walk & ~upper, open2 = enter & (b.v0 | b.v1) & ~gone & ~(1ULL << (63 - O));
+        // levels to wait there; with 2 levels from 1 above, the square itself ends up between the groups
+        for (int down = s.stray; down <= (s.offset == 2 && s.stray == 1 ? 2 : s.stray); down++) {
+          u64 e = down > s.stray ? STEP2[O] : (KNIGHT[O] & upper) | ((s.offset == 2 ? STEP1[O] : STEP2[O]) & lower);
+          for (e &= open2; e; e &= e - 1) {
+            Pos u = b;
+            const int Q = __builtin_ctzll(e);
+            useVisit(u.v0, u.v1, Q);
+            u.value += down;
+            u.pos = Q, u.waited = 0, u.stray = 0, u.strayAt = -1;
+            if (s.offset == 2 && s.stray == 1) u.mid = 1;
+            Act a{p.n, FETCH, {}, (O * 64 + Q) * 4 + down};
+            memcpy(a.q, p.q, sizeof a.q);
+            push(u, a, index);
+          }
         }
       }
     }
@@ -860,15 +875,17 @@ struct Walk {
           u.gone = P, u.stray = 1, u.strayAt = x.m;
           u.value -= repairLoss(x.m);
         } else if (x.kind == SHORT) {
-          if (waited || !((both | free0 | free1) >> P & 1) || !left(u, x.m)) continue;
-          u.gone = P, u.stray = 2, u.strayAt = x.m;
+          const bool above = label[x.m] == 0 || waited;  // the opposite stands in the group that sinks
+          if (above ? !((need1 | free1) >> P & 1) && !((both >> P & 1) && waited) : !((both | free0 | free1) >> P & 1)) continue;
+          if (!left(u, x.m)) continue;
+          u.gone = P, u.stray = above ? 1 : 2, u.strayAt = x.m;
           u.value -= repairLoss(x.m);
         } else if (x.kind == LATER_REVERSE || x.kind == SHORT_REVERSE) {
           const int O = 63 - x.m;
           if ((label[x.m] != 0 && !(s.w0 >> O & 1)) || !left(u, x.m) || !left(u, O)) continue;
           if (!((need1 | free1) >> O & 1) && !((both >> O & 1) && (s.w0 >> O & 1))) continue;
           useVisit(u.v0, u.v1, x.m);
-          u.gone = O, u.stray = x.kind == SHORT_REVERSE ? 2 : 1, u.strayAt = O;
+          u.gone = O, u.stray = x.kind == SHORT_REVERSE && label[O] == 1 ? 2 : 1, u.strayAt = O;
           u.value -= repairLoss(x.m);
         } else if (x.kind == SIT) {
           int opp = 63 - x.m;

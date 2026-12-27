@@ -41,9 +41,9 @@ int main(int argc, char** argv) {
     for (int i = 0; i < min<int>(breaks, order.size()); i++) for (int k = 1; k <= 2; k++) sets.push_back({get<1>(order[i]), get<2>(order[i]), k});
     printf("%d families with breaks\n", F.addBreaks(sets, threads));
   }
-  WalkNet wn;
+  AnyNet wn;
   ValueNet vn;
-  if (!wn.load("data/walknet.bin") || !vn.load(netFile)) return fprintf(stderr, "a network is missing\n"), 1;
+  if (!wn.load(string("data") + WALKNET) || !vn.load(netFile)) return fprintf(stderr, "a network is missing\n"), 1;
   vector<Row> rows;
   set<string> seenLine;
   unordered_set<u64> done;
@@ -97,7 +97,7 @@ int main(int argc, char** argv) {
   vector<thread> th;
   for (int t = 0; t < threads; t++)
     th.emplace_back([&, t] {
-      auto w = make_unique<Walk>();
+      auto w = make_unique<AnyWalk>();
       w->net = &wn;
       u64 r = 77 + t * 7919;
       for (int i = 0; i < 5; i++) rng(r);

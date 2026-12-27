@@ -17,8 +17,8 @@ int main(int argc, char** argv) {
   initTables(), initDance();
   Families F;
   F.build();
-  WalkNet wn;
-  if (!wn.load("data/walknet.bin")) return 1;
+  AnyNet wn;
+  if (!wn.load(string("data") + WALKNET)) return 1;
   auto arg = [&](int i, long d) { return argc > i ? atol(argv[i]) : d; };
   const string out = argv[1];
   const int from = atoi(argv[3]), extra = arg(5, 0), threads = arg(9, 14), rowNo = arg(10, 1), stage = arg(11, 0), with = arg(13, 0);
@@ -128,8 +128,8 @@ int main(int argc, char** argv) {
     if (!cur[n].in && readBoard(cur[n], b) && h8Fits(b, f) && roughLoss(b, f) <= mostLoss(b)) byHeights[hashHeights(cur[n].z)].push_back(n), boards++;
   vector<pair<float, const vector<int>*>> group;
   for (auto& [h, list] : byHeights) group.push_back({0, &list});
-  vector<unique_ptr<Walk>> wk(threads);
-  for (auto& w : wk) w = make_unique<Walk>(), w->net = &wn;
+  vector<unique_ptr<AnyWalk>> wk(threads);
+  for (auto& w : wk) w = make_unique<AnyWalk>(), w->net = &wn;
   par(threads, group.size(), 4, [&](int t, size_t a, size_t e) {
     for (size_t i = a; i < e; i++) {
       const auto& list = *group[i].second;

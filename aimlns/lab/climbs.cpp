@@ -1,7 +1,7 @@
 // climbs: openings of many different kinds. Like src/openings.cpp, but the beam keeps room for every plan, a plan being
 // the set of squares on which the knight has waited two or more levels so far (their opposites are the raised squares).
 //
-//   climbs OUTFILE [beam 400000] [jumps 32] [per plan 400] [lambda 25] [noise 6] [seed 1] [most minutes 420] [min visits 84] [threads 16] [few] [per level of depth 0]
+//   climbs OUTFILE [beam 400000] [jumps 32] [per plan 400] [lambda 25] [noise 6] [seed 1] [most minutes 420] [min visits 84] [threads 16] [few] [per level of depth 0] [longest open wait 0]
 //
 // Output: per plan and jump count the best few openings that end level with h8, best plans first.
 #include "../src/groups.h"
@@ -77,6 +77,7 @@ int main(int c, char** a) {
   const u64 seed = c > 7 ? atoll(a[7]) : 1;
   const int mostT = c > 8 ? atoi(a[8]) : 420, minVisits = c > 9 ? atoi(a[9]) : 84, threads = c > 10 ? atoi(a[10]) : 16;
   const float deep = c > 12 ? atof(a[12]) : 0;  // reward for every level of the lowest point below 0
+  const int open = c > 13 ? atoi(a[13]) : 0;    // longest wait before a jump inside the sinking group
   // squares whose opposite may not be raised much, for example "c1 b4": at most 4 levels of waiting there
   u64 few = 0;
   for (string t = c > 11 ? a[11] : ""; t.size() >= 2; t = t.size() > 3 ? t.substr(3) : "") few |= 1ULL << ((t[1] - '1') * 8 + t[0] - 'a');
@@ -105,10 +106,10 @@ int main(int c, char** a) {
           for (int i = 0; i < 64; i++) n += s.z[i] == A && i != O;
           for (int q : neighbours[P]) {
             if (q == 63 || !((s.b0 | s.b1) >> q & 1)) continue;
-            int k = jumpType[P][q] == 1 ? 2 : jumpType[P][q] == 2 ? 1 : 0, ds[2], nd = 0;
+            int k = jumpType[P][q] == 1 ? 2 : jumpType[P][q] == 2 ? 1 : 0, ds[20], nd = 0;
             if (s.z[q] == A) {
               if (k) continue;
-              ds[nd++] = 0;
+              for (int d = 0; d <= open; d++) ds[nd++] = d;  // a wait before a jump inside the sinking group: a later jump fixes its length
             } else
               for (int d : {A + k - s.z[q], A - k - s.z[q]})
                 if (d >= 0 && (nd == 0 || k)) ds[nd++] = d;

@@ -124,7 +124,8 @@ Since 2026-12-24 only **gt** is required; every record below passes both anyway.
 
 | Tour | Minutes | How it was found |
 |---|---|---|
-| `data/tours/rules_10366.txt` | **10,366** | The same search with a more general walk: the square that a group swap leaves behind may be fetched later, after useful waits (2026-12-26, 2 minutes; see "Fetching the stranded square later"). 186 moves, 147 waits, 9 free sinks |
+| `data/tours/rules_10372.txt` | **10,372** | The same run two minutes later, by re-routing a line of 10,242. 188 moves, 148 waits. Found again from nothing by a million-wide beam and by most islands of later runs, see "The general walk solver" |
+| `data/tours/rules_10366.txt` | 10,366 | The same search with a more general walk: the square that a group swap leaves behind may be fetched later, after useful waits (2026-12-26, 2 minutes; see "Fetching the stranded square later"). 186 moves, 147 waits, 9 free sinks |
 | `data/tours/rules_10306.txt` | 10,306 | First tour with a late fetch, on a board that the old walk search had rated at 10,172. 187 moves, 10 free sinks |
 | `data/tours/rules_10295.txt` | 10,295 | `aimlns boards` with re-routing, only for the dance family with the highest ceiling (2026-12-26, 21 minutes; see "Many short experiments around 10,283"): F = 196, R = 380, Ψ = 3,050; 182 moves, 145 waits, 11 free sinks. Dances on f6 and e6 instead of c3 and d3 |
 | `data/tours/rules_10283.txt` | 10,283 | A second Claude session in the cloud (2026-12-25, `aimlns boards`, two slow cores; see "Boards and walks"): F = 196, R = 364, Ψ = 3,046; 186 moves, 13 free sinks. Same 30 dance squares as 10,096, but the dance starts in the a2 corner |
@@ -797,10 +798,35 @@ partner two below, so a wait of two levels there still brings both back (`LATER`
 
 - 766 of the 2,400 best boards became better, one of them from 10,172 to **10,306**.
 - The network that ranks positions of the walk had never seen this: only 11 % of the best walks survived a narrow search. After one round of
-  tuning (`walklab rank` + `tune`, 6 minutes) the next search found **10,366** within two minutes.
+  tuning (`walklab rank` + `tune`, 6 minutes) the next search found **10,366** within two minutes and **10,372** after four.
 - How it was found: a list of everything the walk search does not allow, each point tested on its own. Without a gain: three swaps instead of
   one (no complete walk at all on the record board, `src/mitm3.cpp`), swaps and dance starts with the groups 2 apart (11 of 2,400
   boards), passing over dance squares that are used late.
+
+### The general walk solver (2026-12-26/27, `aimlns/src/walk2.h`)
+
+One step further: a walk search without the limit of one group swap, with every moment at which a stranded square can be fetched, and with a network
+that sees each square relative to the present (`walknet2.h`), so that one network serves any number of swaps. `boards` uses it when built with `-DGENERAL`
+(network `data/walknet2.bin`, trained by `src/walklab2.cpp`, first on walks of the old solver, then on its own).
+
+- **Better walks:** after training it beats the old solver on 57 % of random boards and loses on 2 %, by 40 minutes on average.
+- **One setting was worth more than the training.** Both solvers kept only 2 to 5 positions with the same groups, "for variety". With 8 + width/60 a
+  search of width 300 misses the best known walk by 13 minutes instead of 31, and width 3,000 by 2.5 instead of 17 (`lab/walkvar.cpp`, 240 boards that no
+  network had picked). Measure such limits on unselected boards: on boards from the archive every network looks best to itself.
+- **Time counters** showed that 75 % of a run went into re-routing. With less of it and smaller tries (`--fast 1`) a run makes 4,000 tries a minute
+  instead of 600. Islands that start from nothing now reach 10,372 within two to nine minutes.
+- **So 10,372 looks like the top of this model** for the family 3f3f3f0f0f030300. All other families stop at 10,295 to 10,297 (`--without`).
+
+Extensions that were built and tested, and did not help:
+
+| Idea | Result |
+|---|---|
+| Two or three swaps | about 400 minutes behind on average, with trained scores |
+| Walk begins before all points are gathered (some 1 or 2 levels above) | better for 2 of 600 lines, none near the top |
+| Walk begins with up to 12 points still below the groups | 9,300 to 9,500: it runs out of useful waits |
+| Any real move, up to four jumps, from every position of the record's walk (`lab/gap.cpp`) | nothing better |
+| Climbs that dig below level -5, now also with waits inside the sinking group | the only one reaches -6 after 34 jumps instead of 23 |
+| `--relax`: climb on a mix of length and what the groups would be worth with more visits | groups worth up to 10,584, but none that plays better |
 
 ## Training
 

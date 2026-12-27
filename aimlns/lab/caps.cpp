@@ -5,8 +5,8 @@ int main(int argc, char** argv) {
   initTables(), initDance();
   Families F;
   F.build();
-  WalkNet wn;
-  if (!wn.load("data/walknet.bin")) return 1;
+  AnyNet wn;
+  if (!wn.load(string("data") + WALKNET)) return 1;
   const int per = atoi(argv[2]), steps = atoi(argv[3]), threads = atoi(argv[4]);
   const float least = atof(argv[5]);
   vector<string> files(argv + 6, argv + argc);
@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
   vector<thread> th;
   for (int t = 0; t < threads; t++)
     th.emplace_back([&, t] {
-      auto w = make_unique<Walk>();
+      auto w = make_unique<AnyWalk>();
       w->net = &wn;
       u64 r = 99 + t * 7919;
       for (int i = 0; i < 5; i++) rng(r);

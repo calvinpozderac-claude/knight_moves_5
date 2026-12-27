@@ -1,4 +1,4 @@
-// walktest: compares the walk search with and without the extra kinds of exchanges (Walk::wide, or Walk::delayed with --delayed 1; --delayed 2 --net FILE compares two networks) on the boards of line files.
+// walktest: compares the walk search with and without the extra kinds of exchanges (Walk::wide, or Walk::delayed with --delayed 1; --delayed 2 --net FILE compares two networks, 3: only the second) on the boards of line files.
 //   ./build/walktest OUT.tsv [--min 10000] [--most 3000] [--width 1000] [--threads 24] FILES...
 // Output: played value with and without, family, line.
 #include "../src/boardvalue.h"
@@ -15,7 +15,7 @@ int main(int argc, char** argv) {
   sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) { return a.v > b.v; }); if ((int)jobs.size() > most) jobs.resize(most);
   printf("%zu boards\n", jobs.size()); fflush(stdout);
   atomic<size_t> next{0}; double t0 = seconds(); double time[2] = {};
-  for (int pass = 0; pass < 2; pass++) { if (delayed == 2) (void)0; else (delayed ? Walk::delayed : Walk::wide) = pass; next = 0; double t1 = seconds(); vector<thread> th;
+  for (int pass = delayed == 3; pass < 2; pass++) { if (delayed >= 2) (void)0; else (delayed ? Walk::delayed : Walk::wide) = pass; next = 0; double t1 = seconds(); vector<thread> th;
     for (int t = 0; t < threads; t++) th.emplace_back([&] { auto w = make_unique<Walk>(); w->net = &wn; for (size_t i; (i = next++) < jobs.size();) { Job& j = jobs[i]; Board b; if (!readBoard(j.s, b)) continue; const int fam = F.find(j.fam, j.last); int best = 0; vector<Move> bt;
       for (int plain = 0; plain < 2; plain++) { w->net = plain ? nullptr : delayed == 2 && !pass ? &wn0 : &wn; w->weights = Walk::Weights(); predict(*w, F, j.s, b, fam, plain ? 2 * width : width); vector<Move> m = j.m; const int T = playExact(*w, F, j.s, fam, m, 64); if (T > best) best = T, bt = m; } w->net = &wn;
       (pass ? j.b : j.a) = best; if (pass && j.b > j.a) j.tour = bt; } });

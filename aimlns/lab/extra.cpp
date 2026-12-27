@@ -5,8 +5,8 @@ int main(int argc, char** argv) {
   initTables(), initDance();
   Families F;
   F.build();
-  WalkNet wn;
-  if (!wn.load("data/walknet.bin")) return 1;
+  AnyNet wn;
+  if (!wn.load(string("data") + WALKNET)) return 1;
   const int want = atoi(argv[2]), width = argc > 3 ? atoi(argv[3]) : 300, threads = argc > 4 ? atoi(argv[4]) : 12;
   ifstream f(argv[1]);
   vector<pair<float, vector<string>>> rows;
@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
     vector<thread> th;
     for (int t = 0; t < threads; t++)
       th.emplace_back([&] {
-        auto w = make_unique<Walk>();
+        auto w = make_unique<AnyWalk>();
         w->net = &wn;
         for (size_t i; (i = next++) < cases.size();) {
           Board x = b;

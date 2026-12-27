@@ -1,0 +1,16 @@
+// relax: what the grouping of a board would be worth with one more visit on every square off the dance, for all lines of tsv files. Build with -DGENERAL.
+//   ./build/relax OUT.tsv LEAST THREADS WIDTH FAMILY:LAST|all FILES...      OUT: relaxed value, family, last square, line, value as it is; one line for every
+// grouping and knight square, best first (all lines with ALL=1 in the environment). Lines far below their relaxed value are worth another look with lab/reroute.cpp or lab/middle.cpp.
+#include "../src/boardvalue.h"
+struct Job { vector<Move> m; State s; int fam; string name, last; float v, relaxed = 0, now = 0; u64 key; };
+int main(int argc, char** argv) {
+  initTables(), initDance(); Families F; F.build(); const float least = atof(argv[2]); const int threads = atoi(argv[3]), width = atoi(argv[4]); const string want = argv[5]; vector<string> files(argv + 6, argv + argc);
+  set<tuple<u64, int, int>> sets; for (auto& [k, v] : Families::dancesOf(files)) if (v.second && v.first >= least) for (int b = 1; b <= 2; b++) sets.insert({k.first, k.second, b}); if (!sets.empty() && want == "all") F.addBreaks({sets.begin(), sets.end()}, threads);
+  AnyNet wn; if (!wn.load(string("data") + WALKNET)) return 1; vector<Job> jobs; unordered_set<u64> seen;
+  for (auto& file : files) { ifstream f(file); for (string row; getline(f, row);) { if (row.empty() || row[0] == '#') continue; vector<string> c; stringstream ss(row); for (string x; getline(ss, x, '\t');) c.push_back(x); if (c.size() < 4 || atof(c[0].c_str()) < least || (want != "all" && c[1] + ":" + c[2] != want)) continue; Job j{parseMoves(c[3]), {}, F.find(c[1], c[2]), c[1], c[2], (float)atof(c[0].c_str())}; if (j.fam < 0 || !replay(j.m, j.s) || !seen.insert(hashState(j.s) ^ (u64)j.fam * 0x9E3779B97F4A7C15ULL).second) continue; j.key = hashShape(j.s) ^ (u64)j.fam * 0x9E3779B97F4A7C15ULL ^ (u64)j.s.pos << 50; jobs.push_back(j); } }
+  printf("%zu boards\n", jobs.size()); fflush(stdout); atomic<size_t> next{0}; vector<thread> th;
+  for (int t = 0; t < threads; t++) th.emplace_back([&] { auto w = make_unique<AnyWalk>(); w->net = &wn; for (size_t i; (i = next++) < jobs.size();) { Job& j = jobs[i]; Board b; if (!readBoard(j.s, b)) continue; j.now = predict(*w, F, j.s, b, j.fam, width); for (int q = 1; q < 63; q++) if (!(F.list[j.fam].squares >> q & 1) && !(b.out >> q & 1)) b.visits[q] = min(3, b.visits[q] + 1), b.missing[q] = max(0, b.missing[q] - 1); j.relaxed = predict(*w, F, j.s, b, j.fam, width); } });
+  for (auto& x : th) x.join(); sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) { return a.relaxed != b.relaxed ? a.relaxed > b.relaxed : a.now > b.now; });
+  ofstream f(argv[1]); unordered_set<u64> kinds; int n = 0; map<int, int> h; for (auto& j : jobs) { h[(int)(j.relaxed / 20) * 20]++; if (!kinds.insert(j.key).second && !getenv("ALL")) continue; f << (int)j.relaxed << '\t' << j.name << '\t' << j.last << '\t' << movesText(j.m) << '\t' << (int)j.now << '\t' << (int)j.v << '\n'; if (n++ < 25) printf(" %d(%d)", (int)j.relaxed, (int)j.now); }
+  printf("\n%d groupings; relaxed values:", n); for (auto it = h.rbegin(); it != h.rend() && it->first > 10100; ++it) printf(" %d:%d", it->first, it->second); printf("\n");
+}

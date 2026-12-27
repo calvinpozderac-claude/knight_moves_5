@@ -120,7 +120,8 @@ static float predict(Walk& w, const Families& F, const State& s, const Board& b,
 
 // Plays the walk that `predict` found, then the dance along the best paths of the family. Returns the minutes of the
 // longest tour or -1. `moves`: moves up to the board; becomes the whole tour.
-static int playExact(Walk& w, const Families& F, const State& board, int family, vector<Move>& moves, int tries = 16) {
+template <class W>
+static int playExact(W& w, const Families& F, const State& board, int family, vector<Move>& moves, int tries = 16) {
   if (w.best < -1e8) return -1;
   State s = board, t;
   vector<Move> walk;
@@ -186,3 +187,12 @@ static int playExact(Walk& w, const Families& F, const State& board, int family,
   }
   return best;
 }
+
+// The walk search that boards.cpp and reroute.h use: that of walk.h, or with -DGENERAL the one of walk2.h (any number of exchanges).
+#ifdef GENERAL
+#include "boardvalue2.h"
+#else
+using AnyWalk = Walk;
+using AnyNet = WalkNet;
+static const char* const WALKNET = "/walknet.bin";
+#endif

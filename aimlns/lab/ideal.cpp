@@ -7,8 +7,8 @@ int main(int argc, char** argv) {
   Families F;
   F.knightEnds = true;
   F.build();
-  WalkNet wn;
-  if (!wn.load("data/walknet.bin")) return 1;
+  AnyNet wn;
+  if (!wn.load(string("data") + WALKNET)) return 1;
   const int want = atoi(argv[2]), threads = argc > 4 ? atoi(argv[4]) : 12, width = argc > 5 ? atoi(argv[5]) : 120;
   const double limit = argc > 3 ? atof(argv[3]) : 60;
   const int extra = argc > 6 ? atoi(argv[6]) : 0;
@@ -45,7 +45,7 @@ int main(int argc, char** argv) {
         if (!(F.list[family].squares >> q & 1)) x.visits[q] = min(3, x.visits[q] + extra), x.missing[q] = max(0, x.missing[q] - extra);
     };
     more(b);
-    auto w0 = make_unique<Walk>();
+    auto w0 = make_unique<AnyWalk>();
     w0->net = &wn;
     const float base = predict(*w0, F, s, b, family, 1000);
     printf("board %d: %s minutes, minute %d after %zu jumps, predicted %.0f\n", n, c[0].c_str(), s.T, parseMoves(c[3]).size(), base);
@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
     atomic<long> evals{0};
     for (int t = 0; t < threads; t++)
       th.emplace_back([&, t] {
-        auto w = make_unique<Walk>();
+        auto w = make_unique<AnyWalk>();
         w->net = &wn;
         u64 r = 1234567 + t * 7919;
         for (int i = 0; i < 5; i++) rng(r);

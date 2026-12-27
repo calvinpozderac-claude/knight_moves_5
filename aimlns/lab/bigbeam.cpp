@@ -79,10 +79,10 @@ int main(int argc, char** argv) {
       for (int k = 1; k <= 2; k++) sets.push_back({get<1>(order[i]), get<2>(order[i]), k});
     printf("%d families with breaks\n", F.addBreaks(sets, threads));
   }
-  WalkNet wn;
+  AnyNet wn;
   ValueNet vn;
   MergeNet first, second;
-  if (!wn.load("data/walknet.bin") || !vn.load(run + "/net.bin") || !first.load(run + "/merge1.bin") || !second.load(run + "/merge2.bin"))
+  if (!wn.load(string("data") + WALKNET) || !vn.load(run + "/net.bin") || !first.load(run + "/merge1.bin") || !second.load(run + "/merge2.bin"))
     return fprintf(stderr, "a network is missing\n"), 1;
   vector<int> families;
   if (list[0] == '@') {
@@ -171,6 +171,7 @@ int main(int argc, char** argv) {
     unordered_set<u64> metShapes;
     int bestJump = 0, atLeast = 0;
     for (int j = jmin; j <= last && j < 109; j++) {
+      if (ifstream(out + ".STOP").good()) break;  // also in the middle of a family
       auto chance = [&](const Cand& x) {
         if (noise <= 0) return 0.f;
         const u64 h = (((u64)x.par * 64 + x.q) * 16 + x.D + seed * 977 + j * 7919ULL) * 0x9E3779B97F4A7C15ULL;
@@ -320,8 +321,8 @@ int main(int argc, char** argv) {
         for (auto& x : bs)
           if (x.family == family && metShapes.insert(hashHeights(cur[x.second].z) ^ ZP[cur[x.second].pos]).second) id.push_back(x.second);
         shapes += id.size();
-        vector<unique_ptr<Walk>> wk(threads);
-        for (auto& w : wk) w = make_unique<Walk>(), w->net = &wn;
+        vector<unique_ptr<AnyWalk>> wk(threads);
+        for (auto& w : wk) w = make_unique<AnyWalk>(), w->net = &wn;
         vector<vector<Line>> more(threads);
         par(threads, id.size(), 8, [&](int t, size_t a, size_t b) {
           for (size_t i = a; i < b; i++) {
@@ -338,8 +339,8 @@ int main(int argc, char** argv) {
       }
       if ((int)bs.size() > walks) bs.resize(walks);
       walksDone += bs.size();
-      vector<unique_ptr<Walk>> wk(threads);
-      for (auto& w : wk) w = make_unique<Walk>(), w->net = &wn;
+      vector<unique_ptr<AnyWalk>> wk(threads);
+      for (auto& w : wk) w = make_unique<AnyWalk>(), w->net = &wn;
       const int widths[4] = {25, 100, 500, 2500};
       size_t limits[4] = {(size_t)walks, (size_t)walks / 10, (size_t)walks / 60, 60};
       for (int r = 0; r < 4; r++) {
