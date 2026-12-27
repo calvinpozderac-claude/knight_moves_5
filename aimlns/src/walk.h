@@ -244,12 +244,9 @@ struct Walk {
       sameWaits.clear();
       for (size_t k = 0; k < look && (int)kept.size() < width; k++) {
         const Pos& s = next[order[k].second];
-        u64 waits = (s.w0 * 0x165667B19E3779F9ULL) ^ ((s.w1 + 5) * 0xD6E8FEB86659FD93ULL);
+        const u64 waits = mixKey(s.w0, s.w1, 5);
         u64 rest = (u64)(s.pos + 64 * s.offset + 256 * s.swapped + 512 * s.waited + 1024 * (s.gone + 1)) + ((u64)(s.stray + 4 * (s.strayAt + 1)) << 24);
-        u64 h = (s.v0 * 0x9E3779B97F4A7C15ULL) ^ ((s.v1 + 77) * 0xC2B2AE3D27D4EB4FULL) ^ waits ^
-                rest * 0xA0761D6478BD642FULL;
-        h ^= h >> 29;
-        h |= 1;
+        const u64 h = mixKey(s.v0, s.v1, waits ^ rest * 0xA0761D6478BD642FULL) | 1;
         size_t p = h & (tableSize - 1);
         while (table[p] && table[p] != h) p = (p + 1) & (tableSize - 1);
         if (table[p]) continue;

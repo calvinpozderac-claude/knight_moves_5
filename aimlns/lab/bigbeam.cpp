@@ -35,6 +35,8 @@ int main(int argc, char** argv) {
   float relaxed = 0;  // boards that would be worth so much with one more visit on every square off the dance go to OUT.relaxed.tsv,
                       // one line for all with the same heights; lab/reroute.cpp then looks for ways that leave the right visits
   int byLook = 0;   // 1: rank by minutes + look ahead only, for positions the second network was not trained for
+  int census = 0;   // so many boards of every rank band (by the guess of the board network) are played with width 300, to see what the ranking hides
+  int full = 0;     // 1: every one of the `walks` boards of a jump gets a walk search of width 300 at once, the best 3 % one of 2,500
   int through = 0;  // 1: boards are not the end, the beam goes on from them with all real moves
   int cut = 999, keep = 3, shape = 30, last = 60, walks = 60000, threads = 24, breaks = 0, collectFrom = 38;
   float noise = 0, least = 9900;
@@ -61,6 +63,8 @@ int main(int argc, char** argv) {
     else if (a == "--levels") levels = stoi(v);
     else if (a == "--by-look") byLook = stoi(v);
     else if (a == "--through") through = stoi(v);
+    else if (a == "--census") census = stoi(v);
+    else if (a == "--full") full = stoi(v);
     else if (a == "--merit") merit = stof(v);
     else if (a == "--deepest") deepest = stoi(v);
     else if (a == "--open") openDepth = stoi(v), openTotal = 2 * openDepth;
@@ -337,23 +341,74 @@ int main(int argc, char** argv) {
         });
         for (auto& x : more) loose.insert(loose.end(), x.begin(), x.end());
       }
+      if (census) {
+        const size_t edge[] = {0, 1000, 5000, 20000, 60000, 150000, 400000, 1000000, 4000000};
+        vector<unique_ptr<AnyWalk>> wc(threads);
+        for (auto& w : wc) w = make_unique<AnyWalk>(), w->net = &wn;
+        for (int e = 0; e + 1 < 9 && edge[e] < bs.size(); e++) {
+          const size_t lo = edge[e], hi = min(bs.size(), edge[e + 1]), n = min<size_t>(census, hi - lo);
+          vector<float> v(n), narrow(n);
+          par(threads, n, 4, [&](int t, size_t a, size_t b) {
+            for (size_t i = a; i < b; i++) {
+              const Pick& y = bs[lo + (hi - lo) * i / n];
+              Board x;
+              readBoard(cur[y.second], x);
+              narrow[i] = predict(*wc[t], F, cur[y.second], x, y.family, 25), v[i] = predict(*wc[t], F, cur[y.second], x, y.family, 300);
+              if (v[i] >= 10380) {  // a board that good: play it and show it
+                vector<Move> tour = movesOf(j, y.second);
+                const string line = movesText(tour);
+                const int T = playExact(*wc[t], F, cur[y.second], y.family, tour, 64);
+                static mutex mu;
+                lock_guard<mutex> g(mu);
+                printf("  FOUND jump %d predicted %.0f (width 25: %.0f) played %d %s %s | %s\n", j, v[i], narrow[i], T, Families::name(F.list[y.family]).c_str(), nm(F.list[y.family].last).c_str(), line.c_str());
+                if (T > 0) writeTour(out + ".found" + to_string(T) + ".txt", tour, to_string(T) + " minutes");
+                fflush(stdout);
+              }
+            }
+          });
+          double lost = 0; int lostN = 0; for (size_t i = 0; i < n; i++) if (v[i] > 9900) lost += v[i] - max(9000.f, narrow[i]), lostN++;
+          vector<float> z = v; sort(z.rbegin(), z.rend());
+          int a1 = 0, a2 = 0, a3 = 0; for (float x : z) a1 += x >= 10000, a2 += x >= 10200, a3 += x >= 10300;
+          printf("  census jump %d rank %zu-%zu (%zu played): best %.0f, 1%% %.0f, 10%% %.0f; 10000: %.2f%%, 10200: %.2f%%, 10300: %.2f%%; width 25 is %.0f behind\n", j, lo, hi, n, z[0], z[n / 100], z[n / 10], 100. * a1 / n, 100. * a2 / n, 100. * a3 / n, lost / max(1, lostN));
+          fflush(stdout);
+        }
+      }
       if ((int)bs.size() > walks) bs.resize(walks);
       walksDone += bs.size();
       vector<unique_ptr<AnyWalk>> wk(threads);
       for (auto& w : wk) w = make_unique<AnyWalk>(), w->net = &wn;
       const int widths[4] = {25, 100, 500, 2500};
       size_t limits[4] = {(size_t)walks, (size_t)walks / 10, (size_t)walks / 60, 60};
-      for (int r = 0; r < 4; r++) {
+      if (full) limits[0] = limits[1] = 0, limits[2] = walks, limits[3] = max<size_t>(60, walks / 33);
+      for (int r = full ? 2 : 0; r < 4; r++) {
         if (bs.size() > limits[r]) bs.resize(limits[r]);
         par(threads, bs.size(), 4, [&](int t, size_t a, size_t b) {
           for (size_t i = a; i < b; i++) {
             Board x;
             readBoard(cur[bs[i].second], x);
-            const float v = -predict(*wk[t], F, cur[bs[i].second], x, bs[i].family, widths[r]);
-            bs[i].first = r ? min(bs[i].first, v) : v;
+            const float v = -predict(*wk[t], F, cur[bs[i].second], x, bs[i].family, full && r == 2 ? 300 : widths[r]);
+            bs[i].first = r > (full ? 2 : 0) ? min(bs[i].first, v) : v;
           }
         });
         sort(bs.begin(), bs.end());
+      }
+      if (full) {
+        printf("  jump %d: best predicted", j);
+        for (int i = 0; i < min<int>(5, bs.size()); i++) printf(" %.0f", -bs[i].first);
+        printf(", after %.0f min\n", (seconds() - t00) / 60);
+        fflush(stdout);
+        ofstream high(out + ".high.tsv", ios::app);  // boards predicted above the record, with what can really be played
+        for (auto& y : bs) {
+          if (-y.first < 10385) break;
+          Board x;
+          readBoard(cur[y.second], x);
+          const float v = predict(*wk[0], F, cur[y.second], x, y.family, 2500);
+          vector<Move> tour = movesOf(j, y.second);
+          const string line = movesText(tour);
+          const int T = playExact(*wk[0], F, cur[y.second], y.family, tour, 64);
+          high << (int)-y.first << '\t' << Families::name(F.list[y.family]) << '\t' << nm(F.list[y.family].last) << '\t' << line << '\t' << (int)v << '\t' << T << '\n';
+        }
+        if (bs.size() > 80) bs.resize(80);
       }
       // the best ones: also other families, then play
       vector<Line> mine(bs.size());

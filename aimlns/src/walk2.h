@@ -53,6 +53,7 @@ struct Walk2 {
   struct Path { int8_t n, q[5]; float cost; };
 
   double best;   // minutes of the walk minus the losses of the dance, or -1e9
+  bool playable = false;  // false: `best` leaves dance squares in the wrong group (WRONG minutes off for each), so it only says how good the board may be
   int first;     // square of the first sit, set by steps()
   float loss;    // smallest loss of a dance if the walk cost no dance visit
   int jumps = 3, paths = 3, longest = 5;
@@ -141,7 +142,7 @@ struct Walk2 {
     return search(cur, width, seed);
   }
   double search(vector<Pos> cur, int width, u64 seed) {
-    best = -1e9, bestAct = -1;
+    best = -1e9, bestAct = -1, faulty = -1e9;
     const int perWaits = alike ? alike : alikeFor(width);
     levels.clear(), acts.clear();
     levels.push_back(cur);
@@ -173,8 +174,7 @@ struct Walk2 {
         size_t g = groups >> 7 & (tableSize - 1);
         while (counts[g].first && counts[g].first != groups) g = (g + 1) & (tableSize - 1);
         if (counts[g].second >= perWaits) continue;
-        const u64 h0 = (s.v0 * 0x9E3779B97F4A7C15ULL) ^ ((s.v1 + 77) * 0xC2B2AE3D27D4EB4FULL) ^ groups ^ (u64)(s.pos + 64 * s.waited + 128 * (s.midAt + 1)) * 0xA0761D6478BD642FULL;
-        const u64 h = (h0 ^ h0 >> 29) | 1;
+        const u64 h = mixKey(s.v0, s.v1, groups ^ (u64)(s.pos + 64 * s.waited + 128 * (s.midAt + 1)) * 0xA0761D6478BD642FULL) | 1;
         size_t p = h & (tableSize - 1);
         while (table[p] && table[p] != h) p = (p + 1) & (tableSize - 1);
         if (table[p]) continue;
@@ -185,6 +185,8 @@ struct Walk2 {
       cur.swap(kept);
       levels.push_back(cur);
     }
+    playable = best > -1e8;
+    if (!playable && faulty > -1e8) best = faulty, bestLevel = faultyLevel, bestIndex = faultyIndex, bestAct = faultyAct;
     return best;
   }
   static u64 groupKey(const Pos& s) {
@@ -229,7 +231,7 @@ struct Walk2 {
   const Losses& losses(u64 v0, u64 v1, u64 lost) {
     if (cacheOf != fam || cachePass != pass || cacheOut != out0 || cache.size() > 20000) cache.clear(), cacheOf = fam, cachePass = pass, cacheOut = out0;
     const u64 a = v0 & H & play, b = v1 & H & play;
-    u64 key = (a * 0x9E3779B97F4A7C15ULL) ^ ((b + 5) * 0xC2B2AE3D27D4EB4FULL) ^ lost * 0xD6E8FEB86659FD93ULL;
+    const u64 key = mixKey(a, b, mixKey(lost, 77));
     auto it = cache.find(key);
     if (it != cache.end()) return it->second;
     Losses& c = cache[key];
@@ -287,6 +289,8 @@ struct Walk2 {
   vector<pair<u64, int>> counts;
   struct Ways { int n; Path p[4]; } ways[64];
   int bestLevel = 0, bestIndex = 0, bestAct = -1;
+  double faulty = -1e9;  // the best walk that leaves dance squares in the wrong group; it counts only if there is no other
+  int faultyLevel = 0, faultyIndex = 0, faultyAct = -1;
   u64 noiseState = 1;
   vector<Pos>* sink = nullptr;
   int sinkCount = 2;
@@ -486,13 +490,20 @@ struct Walk2 {
     for (u64 t = found & ends; t; t &= t - 1) {
       const int at = __builtin_ctzll(t);
       const float base = s.value - WRONG * PC(miss) + (d == 2 ? PC(up) - 1 : 0);  // at offset 2 the first wait has a level more
-      if (base <= best) break;
+      const bool wrongOnes = miss != 0;
+      if (base <= (wrongOnes ? faulty : best) || (wrongOnes && best > -1e8)) break;
       const Losses& L = losses(s.v0, s.v1, s.lost);
       for (u64 k = starts & up & (up >> at & 1 ? KNIGHT[at] : d == 1 ? STEP2[at] : STEP1[at]); k; k &= k - 1) {
         const int f = __builtin_ctzll(k);
         const float x = base + L.loss - loss - L.cost0[f];  // value has already paid for the visits used since the start
-        if (x <= best || L.cost0[f] > 1e8) continue;
-        best = x, bestLevel = level, bestIndex = index, bestAct = acts.size();
+        if (L.cost0[f] > 1e5) continue;
+        if (wrongOnes) {
+          if (x <= faulty) continue;
+          faulty = x, faultyLevel = level, faultyIndex = index, faultyAct = acts.size();
+        } else {
+          if (x <= best) continue;
+          best = x, bestLevel = level, bestIndex = index, bestAct = acts.size();
+        }
         acts.push_back(act(ways[at].p[0], END, f, 0, 0));
       }
     }

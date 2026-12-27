@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
       if (k < 0) continue;
       Row r{stof(c[0]), k, parseMoves(c[3]), {}, 0};
       Board b;
-      if (!replay(r.m, r.s) || !readBoard(r.s, b) || !seen.insert({hashHeights(r.s.z) ^ r.s.b0 * 0x9E3779B97F4A7C15ULL ^ r.s.b1 * 31, k}).second) continue;
+      if (!replay(r.m, r.s) || !readBoard(r.s, b) || !seen.insert({mixKey(r.s.b0, r.s.b1, hashHeights(r.s.z)), k}).second) continue;
       int used = 0;
       for (u64 t = F.list[k].squares; t; t &= t - 1) used += b.missing[__builtin_ctzll(t)];
       r.merit = r.s.T - 19.5f * ((int)r.m.size() - 47) - 80 * used - 170 * PC(b.out);

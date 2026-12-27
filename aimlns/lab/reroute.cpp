@@ -130,7 +130,7 @@ int main(int argc, char** argv) {
           vector<vector<int8_t>> nr;
           unordered_set<u64> met;
           auto arrive = [&](const State& s, int par, const vector<int8_t>& path) {
-            if (!met.insert(s.b0 * 0x9E3779B97F4A7C15ULL ^ (s.b1 + 77) * 0xC2B2AE3D27D4EB4FULL ^ ZP[s.pos] ^ (s.in ? 5 : 0)).second) return;
+            if (!met.insert(mixKey(s.b0, s.b1, ZP[s.pos] ^ (s.in ? 5 : 0))).second) return;
             nx.push_back({s, par}), nr.push_back(path);
           };
           for (int n = 0; n < (int)level[k].size(); n++) {

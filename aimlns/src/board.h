@@ -157,6 +157,15 @@ static inline bool step(const State& s, int D, int q, State& o) {
   return true;
 }
 
+// A key for two masks (for example the visits left on all squares, as bits 0 and 1 of a count) and more. A plain sum or exclusive or of products is not good
+// enough: a difference in the top bits of a mask only reaches the top bits of its product. Until 2026-12-27 one and two visits left on g8 (bit 62) had the
+// same key for half of all patterns, on f8 for one in eight.
+static inline u64 mixKey(u64 a, u64 b, u64 h = 0) {
+  h = (h ^ a) * 0x9E3779B97F4A7C15ULL, h ^= h >> 32;
+  h = (h ^ b) * 0xC2B2AE3D27D4EB4FULL, h ^= h >> 29;
+  h *= 0x165667B19E3779F9ULL;
+  return h ^ h >> 32;
+}
 static inline u64 hashHeights(const int16_t* z) {
   u64 h = 0;
   const u64* w = (const u64*)z;

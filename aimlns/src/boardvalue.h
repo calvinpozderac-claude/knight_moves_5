@@ -40,7 +40,7 @@ static bool readBoard(const State& s, Board& b) {
     b.missing[i] = g == 3 ? 3 : 3 - v;
     if (g == 3 && i > 0) b.out |= 1ULL << i;
   }
-  b.hash = hashShape(s) ^ (s.b0 * 0x9E3779B97F4A7C15ULL) ^ (s.b1 * 0xC2B2AE3D27D4EB4FULL);
+  b.hash = mixKey(s.b0, s.b1, hashShape(s) ^ ZP[s.pos]);
   return true;
 }
 

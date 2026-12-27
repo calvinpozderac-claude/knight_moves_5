@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
     for (auto& r : v) {
       State s;
       if (n >= per) break;
-      if (!replay(r.m, s) || !seen.insert(hashHeights(s.z) ^ s.b0 * 0x9E3779B97F4A7C15ULL ^ s.b1).second) continue;
+      if (!replay(r.m, s) || !seen.insert(mixKey(s.b0, s.b1, hashHeights(s.z))).second) continue;
       jobs.push_back(r), n++;
     }
   }

@@ -29,7 +29,7 @@ static bool readDeep(const State& s, Board& b) {
     if (i == s.pos) v = max(0, v - 1);
     b.visits[i] = v, b.missing[i] = 3 - v, b.code[i] = (s.z[i] <= low ? 1 : s.z[i] == up ? 0 : 2) * 4 + v;
   }
-  b.hash = hashShape(s) ^ (s.b0 * 0x9E3779B97F4A7C15ULL) ^ (s.b1 * 0xC2B2AE3D27D4EB4FULL);
+  b.hash = mixKey(s.b0, s.b1, hashShape(s) ^ ZP[s.pos]);
   return true;
 }
 static float predict2(Walk2& w, const Families& F, const State& s, const Board& b, int family, int width, int exchanges, u64 set = 0) {

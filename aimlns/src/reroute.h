@@ -55,7 +55,7 @@ struct Reroute {
             if (q == 63 || !step(s, D, q, o)) continue;
             path[at] = q;
             if (end ? at + 1 == sits[k].len : q == goal)
-              if (met.insert(o.b0 * 0x9E3779B97F4A7C15ULL ^ (o.b1 + 77) * 0xC2B2AE3D27D4EB4FULL ^ ZP[o.pos] ^ (o.in ? 5 : 0)).second) {
+              if (met.insert(mixKey(o.b0, o.b1, ZP[o.pos] ^ (o.in ? 5 : 0))).second) {
                 Node x{o, n, (int8_t)(at + 1), {}};
                 memcpy(x.path, path, at + 1);
                 nx.push_back(x);

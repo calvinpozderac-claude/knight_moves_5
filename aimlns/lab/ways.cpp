@@ -45,7 +45,7 @@ int main(int argc, char** argv) {
               State o;
               if (q == 63 || !step(s, D, q, o)) continue;
               path[p] = q;
-              if (q == goal && met.insert(o.b0 * 0x9E3779B97F4A7C15ULL ^ (o.b1 + 77) * 0xC2B2AE3D27D4EB4FULL).second) {
+              if (q == goal && met.insert(mixKey(o.b0, o.b1)).second) {
                 Node x{o, n, (int8_t)(p + 1), {}};
                 memcpy(x.path, path, p + 1);
                 nx.push_back(x);
