@@ -119,8 +119,8 @@ minutes), it is better with a beam of 25 than the old one with 2,000. `scripts/s
 1. **The missing visit** (running): the search with bought visits for the other dances, and the exact search with the better beam on the board where all these tours meet.
 2. **Other kinds of tours with a network of their own** (running): dances over 31 squares stood at 10,247, but their walks were searched with a network that knew only the usual ones.
 3. **A climb without a dance visit, or with one on the other colour.** The dance needs equally many waits of both groups, so the exchange may use one visit for free only if the climb
-   has used one of the other colour. With a climb over e8 instead of f8 a much shorter exchange would be free. There is none with up to 28 jumps
-   (`lab/shortclimb.cpp`). Climbs over b3 are being looked for.
+   has used one of the other colour. With a climb over e8 instead of f8 a much shorter exchange would be free. There is none with up to 28 jumps,
+   and none over b3 either (`lab/shortclimb.cpp`; the usual climb has 23). So this door is closed.
 4. **Half levels** in the general search, to test the one thing it still leaves out.
 
 What did not help so far: finishing 138,000 known openings again with the general search (none above 10,373); beams ten times wider with the same network;
