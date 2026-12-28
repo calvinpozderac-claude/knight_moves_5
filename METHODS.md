@@ -99,14 +99,19 @@ square off the dance costs 30 minutes instead of being impossible (`walk2.h`, `p
 | 10,498 to 10,500 | 3 |
 | 10,565 | 5 |
 
-So every class costs two visits, and class 1 lacks a single one. Hundreds of such tours are known, all from the board `ULLUUULULLLLLLL`. None could be made legal so far: not by other
-ways between the same waits, not by 10,000 plans near them solved exactly (`runs/plans/around.py`), not by other merges for the same walks.
+So every class costs two visits, and class 1 lacks a single one. 59 such tours are known, all from the board `ULLUUULULLLLLLL`. None could be made legal so far: not by other
+ways between the same waits, not by other merges for the walks of 21 of them, and not by 9,000 plans near them (`runs/plans/around.py`): 95 % of those cannot have such a tour by their linear
+bound alone or are not possible, 360 were solved as integer programs without one, 6 ran out of time.
 
 **Two weak points found on the way.** (1) The beam over merges inside the exact search (`plans/mergelib.cpp`) never made a wait whose length only a later jump explains, and it gave
 up on dance squares that were on their way to the wrong group although a later wait would have mended that. For the walks of eight known tours it found none of the merges; now it finds
 six, and all of the 24 merges of tours that lack one visit. Before a branch of the tree is given up, it is now asked again. The results "no more tours" of the table above came
-from the weak beam. With the new one the boards of class 0 with a bound above the record and most boards of class 1 were searched again, with the same result. A test with two known tours still loses one of
-them, so this is evidence, not proof. (2) The network that guides the walk search had been trained on other walks. Trained again on the boards of the present frontier (`src/walklab2.cpp`, ten
+from the weak beam. With the new one, 27 searches of class 0
+(all boards with a bound above the record) and 24 of 37 of class 1 were made again, with the same result. How far to trust them: three boards with known tours were searched as if the tours were not
+known, for an hour each. With only the second question added, the search found 10,382 both times and 10,367 once in two runs, and it wrongly ruled out the board of a 10,372 tour. With the new beam
+as well it ran out of time on the 10,367 and the 10,372 before it found them. So all this is evidence, not proof.
+
+(2) The network that guides the walk search had been trained on other walks. Trained again on the boards of the present frontier (`src/walklab2.cpp`, ten
 minutes), it is better with a beam of 25 than the old one with 2,000. `scripts/selfloop.sh` alternates search and training.
 
 ## What comes next
@@ -114,7 +119,7 @@ minutes), it is better with a beam of 25 than the old one with 2,000. `scripts/s
 1. **The missing visit** (running): the search with bought visits for the other dances, and the exact search with the better beam on the board where all these tours meet.
 2. **Other kinds of tours with a network of their own** (running): dances over 31 squares stood at 10,247, but their walks were searched with a network that knew only the usual ones.
 3. **A climb without a dance visit, or with one on the other colour.** The dance needs equally many waits of both groups, so the exchange may use one visit for free only if the climb
-   has used one of the other colour. With a climb over e8 instead of f8 a much shorter exchange would be free. No such climb with up to 26 jumps has turned up.
+   has used one of the other colour. With a climb over e8 instead of f8 a much shorter exchange would be free. There is none with up to 28 jumps (`lab/shortclimb.cpp`), and none over b3 either.
 4. **Half levels** in the general search, to test the one thing it still leaves out.
 
 What did not help so far: finishing 138,000 known openings again with the general search (none above 10,373); beams ten times wider with the same network;
