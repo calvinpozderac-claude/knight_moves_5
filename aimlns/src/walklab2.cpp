@@ -2,6 +2,7 @@
 //
 //   walklab2 start OLD.bin OUT.bin                     translate a network of walk.h (only a first guess)
 //   walklab2 rank BOARDS.. OUT --net NET --old data/walknet.bin --seconds 300 [--width 1500] [--min .8] [--exchanges 1|3] [--threads 24] [--teach 1]
+//        --teachers A.bin,B.bin: the wide search is made with each of these networks (and with NET), and the best walk of all counts
 //   walklab2 tune FILES.. --net NET --out NEW [--epochs 6] [--rate 4e-4]
 //   walklab2 extend NET OUT                            first guess for walks with 2 and 3 exchanges
 //
@@ -265,6 +266,10 @@ int main(int argc, char** argv) {
   if (!net->load(text("net", "data/walknet2.bin"))) return printf("no network\n"), 1;
   WalkNet oldNet;
   if (!oldNet.load(text("old", "data/walknet.bin"))) return 1;
+  vector<unique_ptr<WalkNet2>> teachers;
+  { stringstream ss(text("teachers", "")); for (string x; getline(ss, x, ',');) { teachers.push_back(make_unique<WalkNet2>()); if (!teachers.back()->load(x)) return printf("cannot read %s\n", x.c_str()), 1; } }
+  vector<atomic<long>> wins(teachers.size() + 1);
+  for (auto& x : wins) x = 0;
   printf("%zu boards\n", samples.size());
   fflush(stdout);
   // families for an even number of exchanges on boards made for an odd one: 31 squares, or another end
@@ -315,6 +320,18 @@ int main(int argc, char** argv) {
         double v = w->run(wide, 1, e);
         vector<Walk2::Pos> path;
         if (v > -1e8) path = Lab2::own(*w);
+        if (!teachers.empty()) {
+          int who = 0;
+          bool right = v > -1e8 && w->playable;
+          for (int k = 0; k < (int)teachers.size(); k++) {
+            w->net = teachers[k].get();
+            const double u = w->run(wide, 1, e);
+            if (u > -1e8 && (right ? w->playable && u > v + .5 : w->playable || u > v + .5)) v = u, path = Lab2::own(*w), who = k + 1, right = w->playable;
+          }
+          w->net = net.get();
+          if (!right) continue;   // no walk that puts all dance squares right: nothing to learn from
+          wins[who]++;
+        }
         bool fromOld = false;
         if (teach && e == 1 && old->setup(F, family, z, s.offset, 0, s.pos, visits, gone, 900, way)) {
           const double u = old->run(wide, 1);
@@ -338,5 +355,6 @@ int main(int argc, char** argv) {
     });
   for (auto& x : th) x.join();
   printf("%ld good positions from %ld walks, %.1f%% survive a narrow search; one exchange: walk.h better in %.1f%%, walk2.h in %.1f%% of %ld, %.1f minutes ahead on average, %ld not translated\n", total, walks, 100. * whole / max(1L, walks), 100. * better[0] / max(1L, tried[0]), 100. * better[1] / max(1L, tried[0]), tried[0], gap / max(1L, tried[0]), lostT);
+  if (!teachers.empty()) { printf("best walk from the network itself and its teachers:"); for (auto& x : wins) printf(" %ld", (long)x); printf("\n"); }
   for (int e = 0; e < 4; e++) if (count[e]) printf("  %d exchanges: %ld walks of %.0f minutes on average (losses of the dance taken off), %.1f%% survive\n", e, count[e], sum[e] / count[e], 100. * kept3[e] / count[e]);
 }

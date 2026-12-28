@@ -225,6 +225,21 @@ struct Search {
   // plays the walk that w holds; the value of the line becomes the true length of the tour
   void play(AnyWalk& w, const State& s, Line& x, const string& origin = "") {
     vector<Move> m = x.moves;
+    if (flipH8) {  // an experiment, see boardvalue.h: the length that the tour would have, never a legal one
+      State u = s;
+      Board b;
+      if (!readBoard(s, b)) return;
+      u.z[63] = s.z[63] == b.low ? b.up : b.low;
+      const int T = playExact(w, F, u, x.family, m);
+      if (T <= 0) { x.value = min(x.value, 9900.f) - 40; return; }
+      x.value = T, x.played = true;
+      lock_guard<mutex> g(mu);
+      if (T <= bestTour) return;
+      bestTour = T;
+      writeTour(out + "/pretend.txt", m, to_string(T) + " minutes if h8 stood in the other group: not a legal tour");
+      say("pretend: " + to_string(T) + " minutes (board at jump " + to_string(x.moves.size()) + ", minute " + to_string(s.T) + ")" + (origin.empty() ? "" : " from " + origin));
+      return;
+    }
 #ifdef GENERAL
     if (Walk2::gift > 0) {  // the walk may use visits that are not there: exact minutes with these visits, less what they cost
       int bought = 0;
@@ -1097,6 +1112,9 @@ struct Search {
       unordered_set<u64> met;
       for (int i = 0; i < (int)found.size(); i++) {
         if (!readBoard(found[i].s, b) || !met.insert(b.hash ^ (u64)b.minute * 0x9E3779B97F4A7C15ULL).second) continue;
+        // BOARD_LOWS=-8,-9 in the environment: only boards whose lower group stands there, so that one kind of board does not take over
+        static const vector<int> lows = [] { vector<int> r; stringstream ss(getenv("BOARD_LOWS") ? getenv("BOARD_LOWS") : ""); for (string x; getline(ss, x, ',');) r.push_back(stoi(x)); return r; }();
+        if (!lows.empty() && !count(lows.begin(), lows.end(), b.low)) continue;
         float sum[ValueNet::D1];
         int have = -1;  // family that `sum` belongs to
         for (int f : families) {

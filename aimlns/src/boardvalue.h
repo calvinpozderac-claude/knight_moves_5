@@ -26,12 +26,15 @@ static bool twoLevels(const int16_t* z, int& up, int& low) {
   return n0 >= g && n0 + n1 + n2 >= 50;  // the others are out of play
 }
 
+// An experiment (BOARD_FLIPH8 in the environment): what would boards be worth if h8 stood in the other group? Then no tour is legal.
+static const bool flipH8 = getenv("BOARD_FLIPH8") != nullptr;
+
 static bool readBoard(const State& s, Board& b) {
   if (s.in || !twoLevels(s.z, b.up, b.low) || s.z[63] > b.up) return false;
   if (s.z[s.pos] != b.up && s.z[s.pos] != b.low) return false;
   b.minute = s.T;
   b.pos = s.pos;
-  b.h8low = s.z[63] == b.low;
+  b.h8low = (s.z[63] == b.low) != flipH8;
   b.out = 0;
   for (int i = 0; i < 64; i++) {
     int v = visitsLeft(s, i), g = s.z[i] > b.up ? 3 : s.z[i] == b.low ? 1 : s.z[i] == b.up ? 0 : 2;

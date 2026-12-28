@@ -37,4 +37,10 @@ PY
   sleep 6   # the governor looks every 5 seconds
 fi
 exec 9>&-
-exec systemd-run --user -q --scope --expand-environment=no --slice=km5.slice -p MemoryMax="$MEM" -p MemorySwapMax=0 nice -n 5 taskset -c "$CPUS" "$@"
+# A few threads at full turbo heat one chiplet to 95 C within seconds, while the quota for all jobs does not even touch them. So every job also has a limit of
+# its own: 65 % of a processor for each of its threads (in slices of 10 ms). KM5_THREADS says how many it has; otherwise the last --threads N of the command
+# counts, 1 for the training of a walk network, or 8.
+T=${KM5_THREADS:-$(printf '%s ' "$@" | grep -oE -- '--threads[ =][0-9]+' | tail -1 | grep -oE '[0-9]+$' || true)}
+case " $* " in *walklab*" tune "*) T=${KM5_THREADS:-1};; esac
+exec systemd-run --user -q --scope --expand-environment=no --slice=km5.slice -p MemoryMax="$MEM" -p MemorySwapMax=0 -p CPUQuota=$((${T:-8} * 65))% -p CPUQuotaPeriodSec=10ms \
+  nice -n 5 taskset -c "$CPUS" "$@"

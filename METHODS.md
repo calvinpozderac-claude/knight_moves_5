@@ -112,16 +112,47 @@ known, for an hour each. With only the second question added, the search found 1
 as well it ran out of time on the 10,367 and the 10,372 before it found them. So all this is evidence, not proof.
 
 (2) The network that guides the walk search had been trained on other walks. Trained again on the boards of the present frontier (`src/walklab2.cpp`, ten
-minutes), it is better with a beam of 25 than the old one with 2,000. `scripts/selfloop.sh` alternates search and training.
+minutes), it is better with a beam of 25 than the old one with 2,000. `scripts/selfloop.sh` alternates search and training. **Correction:** that was measured on walks that may buy
+visits. On legal walks the network trained this way is worse than the old one, see the next section.
+
+## The blind spot of the walk network, and wider beams (afternoon of 2026-12-28)
+
+The general search had a tour of 10,288 minutes over other dance squares (c3 and d3 instead of f6 and e6), and the boards program made only 10,159 of the same board. The reason was
+the walk network that I had trained in the night: it had learned to count on visits that are not there, and it knew only the usual dance. All searches of the morning over other dances
+and hops had used it. Measured on boards that no network had seen (how many minutes a search of width 300 stays below the best known walk, and how often it finds that walk):
+
+| Walk network | usual dance | other dances | dances with hops |
+|---|---|---|---|
+| before the night | 28 min, 84 % | 70 min, 75 % | 29 min, 78 % |
+| trained with bought visits | 148 min, 61 % | | 112 min, 60 % |
+| **trained on 76,117 boards of 281 dances** (now `aimlns/data/walknet2.bin`) | **13 min, 93 %** | **58 min, 82 %** | **10 min, 94 %** |
+
+The new one was trained on legal walks only, each time with the best walk that any of four networks found (`walklab2 rank --teachers`), in three rounds.
+
+What the better network says:
+- **All 151,682 stored boards judged again** (`lab/rejudge2.cpp`): none has a tour above 10,382.
+- **New searches from nothing** find 10,372 within minutes on most islands and stop there; the other dances end at the values of before (10,370, 10,306, 10,289, 10,283).
+
+| Idea of the afternoon | Result |
+|---|---|
+| h8 in the other group, so that the last wait can be on g8: 89 waits instead of 88 | A search that pretends h8 moves for free (`BOARD_FLIPH8=1`) ends at 10,374. Closed. |
+| The general search finishes the legal beginnings of tours that lack a visit (`probe prefix`, 15,000 runs) | 10,382 again, if it may change everything after the 28th jump; 10,305 after the 40th |
+| Hops over three squares, as in the tour of 10,288 minutes | They do not raise any bound for the record's squares. For its own squares the bounds are 10,367, and 10,430 with one more wait. |
+| One pair of the dance played early, in the middle of the walk (`plans/anypiece.py`) | It costs both groups one level (62 minutes) and saves one wait. With two more waits the bound is 10,438. Two of four exchanges are closed. |
+| All dances with hops in one integer program (`plans/anyhop.py`), one more wait | No tour that ends over g8; endings on f8 are open |
+
+**The exact search missed lines.** Its beam over the ways to gather had 8,000 to 24,000 positions. With 250,000 it finds better ones, and the bound for one more wait rises from 10,439.6 to 10,443.5. So
+the trees that ended "without a tour" may have ended too early. They are being made again with a pool of lines from the wide beams (`plans/makepool.py`) and with one more look by a beam of 200,000
+before a branch is given up (`DEEP=200000`).
 
 ## What comes next
 
-1. **The missing visit** (running): the search with bought visits for the other dances, and the exact search with the better beam on the board where all these tours meet.
-2. **Other kinds of tours with a network of their own** (running): dances over 31 squares stood at 10,247, but their walks were searched with a network that knew only the usual ones.
-3. **A climb without a dance visit, or with one on the other colour.** The dance needs equally many waits of both groups, so the exchange may use one visit for free only if the climb
-   has used one of the other colour. With a climb over e8 instead of f8 a much shorter exchange would be free. There is none with up to 28 jumps,
-   and none over b3 either (`lab/shortclimb.cpp`; the usual climb has 23). So this door is closed.
-4. **Half levels** in the general search, to test the one thing it still leaves out.
+1. **One more wait of each group** (running): the trees with the better pool of gathering lines, first for the board where all tours meet that lack one visit.
+2. **A long run of the general search from nothing** (running): no tours, a random network, 14 hours. If it ends at the same tours, that is independent evidence; if not, it is
+   something new.
+3. **Half levels** in the general search, the one kind of wait it still leaves out. A wait of half a level needs a second visit to be mended, so this is unlikely to pay.
+
+Closed since the morning: climbs without a dance visit or with one of the other colour (none with up to 28 jumps, the usual one has 23).
 
 What did not help so far: finishing 138,000 known openings again with the general search (none above 10,373); beams ten times wider with the same network;
 searching from any jump after the 52nd of the record.

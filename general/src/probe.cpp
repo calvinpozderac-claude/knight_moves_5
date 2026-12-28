@@ -7,6 +7,8 @@
 //   probe wide NET FILE --width 100000 [--runs 8] [--whim .2] [--noise .1] [--cut 0]    one wide beam per run, from the start or from a cut of the first tour
 //   probe finish NET FILE --width 300 --out OUT [--least 10300]    plays openings to the end: rows of FILE end with the moves of an opening;
 //                                           OUT gets every tour of `least` minutes or more
+//   probe prefix NET FILE.. --width 1000 --cut 30 [--step 1 --runs 1 --whim .1 --noise .1] --out OUT --least 10300    the same for tours that are not legal (with visits
+//                                           bought, for example): a beam from every position of their legal beginning, from jump --cut on
 #include "beam.h"
 #include <atomic>
 #include <mutex>
@@ -57,7 +59,7 @@ int main(int argc, char** argv) {
   if (!net.load(argv[2])) { cerr << "cannot read " << argv[2] << "\n"; return 1; }
   vector<int> widths = {100, 300, 1000};
   vector<string> files;
-  int most = 1000, threads = 12, runs = 8, cut = 0, least = 10300;
+  int most = 1000, threads = 12, runs = 8, cut = 0, least = 10300, step = 1;
   double whim = 0, noise = 0, alike = .15;
   string out;
   for (int i = 3; i < argc; i++) {
@@ -69,6 +71,7 @@ int main(int argc, char** argv) {
     else if (string(argv[i]) == "--threads") threads = stoi(argv[++i]);
     else if (string(argv[i]) == "--runs") runs = stoi(argv[++i]);
     else if (string(argv[i]) == "--cut") cut = stoi(argv[++i]);
+    else if (string(argv[i]) == "--step") step = stoi(argv[++i]);
     else if (string(argv[i]) == "--least") least = stoi(argv[++i]);
     else if (string(argv[i]) == "--whim") whim = stod(argv[++i]);
     else if (string(argv[i]) == "--noise") noise = stod(argv[++i]);
@@ -118,6 +121,71 @@ int main(int argc, char** argv) {
     for (int q = 0; q < 63; q++) if (r[q].first) o.push_back({r[q].first - r[64].first, q});
     sort(o.rbegin(), o.rend());
     for (auto& [g, q] : o) printf("  %s +%d visits: %+d (%.0f each), stands %+d\n", nm(q).c_str(), r[q].second, g, (double)g / r[q].second, s[cut].h[q]);
+    return 0;
+  }
+  if (what == "prefix") {
+    struct Job { int line, cut, run; };
+    vector<Line> open;
+    vector<string> note;
+    vector<Job> jobs;
+    unordered_set<u64> seen;
+    vector<Pos> s;
+    for (auto& f : files) {
+      ifstream in(f);
+      for (string t; getline(in, t);) {
+        Line l;
+        const size_t at = t.find('(');
+        if (at == string::npos) continue;
+        parse(t.substr(at), l, true);   // if a move is illegal, the moves before it are kept
+        if ((int)l.m.size() <= cut || !replay(l.m, s)) continue;
+        const int id = open.size();
+        int n = 0;
+        for (int c = cut; c <= (int)l.m.size() - (l.m.back().q == 63); c += step)
+          if (seen.insert(key(s[c], heightsKey(s[c]))).second) for (int r = 0; r < runs; r++) jobs.push_back({id, c, r}), n++;
+        if (n) open.push_back(l), note.push_back(t.substr(0, min<size_t>(at, 60)) + "legal up to jump " + to_string(l.m.size()));
+      }
+    }
+    mt19937 dice(1);
+    shuffle(jobs.begin(), jobs.end(), dice);
+    printf("%zu tours, %zu runs\n", open.size(), jobs.size()), fflush(stdout);
+    atomic<size_t> next{0};
+    mutex mu;
+    map<int, int, greater<int>> count;
+    map<int, int> bestAt;   // by the jump of the cut
+    int best = 0;
+    const double t0 = seconds();
+    vector<thread> th;
+    for (int k = 0; k < threads; k++)
+      th.emplace_back([&] {
+        Beam b;
+        vector<Pos> s;
+        for (size_t i; (i = next++) < jobs.size();) {
+          const auto [id, c, run] = jobs[i];
+          replay(open[id].m, s);
+          Line from = open[id];
+          from.m.resize(c);
+          Settings p;
+          p.width = widths[0], p.seed = i + 1, p.whim = run ? whim : 0, p.noise = run ? noise : 0, p.alike = alike;
+          b.run(net, p, from, s, c);
+          lock_guard<mutex> g(mu);
+          if (!b.found.empty()) {
+            const Line l = b.tour(b.found[0], from);
+            count[l.T / 10 * 10]++, bestAt[c] = max(bestAt[c], l.T);
+            if (l.T > best) best = l.T, printf("best %d after jump %d of: %s\n", best, c, note[id].c_str()), fflush(stdout);
+            if (l.T >= least && !out.empty()) ofstream(out, ios::app) << text(l) << "\n";
+          }
+          if (i % 1000 == 999 || i + 1 == jobs.size()) {
+            printf("%zu done, %.1f min:", i + 1, (seconds() - t0) / 60);
+            int n = 0;
+            for (auto& [v, c] : count) if (n++ < 12) printf(" %d+: %d", v, c);
+            printf("\n"), fflush(stdout);
+          }
+        }
+      });
+    for (auto& t : th) t.join();
+    printf("best by jump of the cut:");
+    for (auto& [c, v] : bestAt) printf(" %d:%d", c, v);
+    printf("\n");
     return 0;
   }
   if (what == "finish") {

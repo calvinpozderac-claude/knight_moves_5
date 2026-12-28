@@ -140,6 +140,12 @@ class Board(Plan):
         self.index = np.array([i for c in cols for i, v in c], np.int32)
         self.value = np.array([v for c in cols for i, v in c], float)
         self.line_rows = np.array([self.row_one, *self.row_visit.values(), *self.row_group.values(), *self.row_end.values()])
+        # EXCHANGES=d3:rep,e6:rev,e4:rep,d5:rev in the environment: only these squares and kinds of exchanges. For the usual dances no other one is of any use (every
+        # other one alone has a bound more than 200 minutes lower), and without them the linear program cannot mix halves of several exchanges.
+        if os.environ.get('EXCHANGES'):
+            keep = {tuple(x.split(':')) for x in os.environ['EXCHANGES'].split(',')}
+            for i, a in enumerate(self.walk):
+                if a[3] in ('rep', 'rev', 'sit', 'lone', 'repl', 'revl') and (lib.name(a[4][0] if a[3] in ('rep', 'repl', 'lone') else a[4][2]), a[3][:3]) not in keep: self.ub[i] = 0.
 
     def program(self, waits=None, fixed={}, integer=False, extra=(), local=None, some=None):
         """the program with the lines of the pool (or some of them), so many upper waits, some fixed columns or other limits for
@@ -230,6 +236,21 @@ class Board(Plan):
             self.plans += part
             self.last += [-1000.] * len(part)
         return len(new)
+
+    def save_pool(self, file):
+        """the pool with the plans that its lines need, for another process (their numbers mean nothing there)"""
+        import pickle
+        pickle.dump({**{k: v for k, v in self.pool.items() if k != 'line'}, 'line': [x if type(x) is str else (self.plans[x[0]], x[1]) for x in self.pool['line']]}, open(file, 'wb'))
+
+    def load_pool(self, file):
+        import pickle
+        L = pickle.load(open(file, 'rb'))
+        self.learn([x[0] for x in L['line'] if type(x) is not str])
+        at = {repr(w): i for i, w in enumerate(self.plans)}
+        line = np.empty(len(L['line']), dtype=object)
+        for i, x in enumerate(L['line']): line[i] = x if type(x) is str else (at[repr(x[0])], x[1])
+        self.pool = {**{k: v for k, v in L.items() if k != 'line'}, 'line': line}
+        return len(line)
 
     def fits(self, w):
         p = Plan(w, self.fam)
@@ -360,6 +381,7 @@ class Board(Plan):
 
     # ---------------------------------------------------------------- branch and price
     sure = not os.environ.get('NOT_SURE')
+    deep = int(os.environ.get('DEEP', 0))
     def rescue(self, prices):
         """lines of new merges for prices at which the library has none"""
         n, best = self.beam(prices, 8000, tries=2, noise=0.)
@@ -367,7 +389,14 @@ class Board(Plan):
         n2, best2 = self.near(prices)
         if n2 and best2 < -.5: return True
         n, best = self.beam(prices, 24000, tries=3, noise=.3)
-        return bool(n) and best < -.5
+        if n and best < -.5: return True
+        # DEEP=200000 in the environment: before the branch is given up, the same question once more to a beam of that width
+        if self.deep:
+            for i in range(2):
+                self.count['deep'] += 1
+                n, best = self.beam(prices, self.deep, most=500, noise=.3 * i)
+                if n and best < -.5: self.count['saved by a deep beam'] += 1; return True
+        return False
 
     def settle(self, waits, local, before, cut):
         """New lines for a node of the tree, until its value is as good as `before` or nothing better comes: the value, or None if
@@ -616,7 +645,11 @@ class Board(Plan):
         if self.lp(waits, walk, True, 20, cut)[0] is None: self.fitting(walk)
         for r in range(8):
             v, _, x = self.lp(waits, walk, True, 20, cut)
-            if v is not None: return self.tour(x)
+            if v is not None:
+                r = self.tour(x)
+                self.count['tours'] += 1
+                if abs(r[0] - v) > 1.5: self.count[f'a tour of {r[0]} minutes that should have {v:.0f}'] += 1
+                return r
             v, prices, x = self.lp(waits, walk)
             if v is None: return None
             n, best = self.price(prices, active=1500)
