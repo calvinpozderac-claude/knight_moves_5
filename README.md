@@ -124,7 +124,8 @@ Since 2026-12-24 only **gt** is required; every record below passes both anyway.
 
 | Tour | Minutes | How it was found |
 |---|---|---|
-| `data/tours/rules_10373.txt` | **10,373** | The general search (`general/`, 2026-12-27), which knows only the rules and gt, 90 seconds after it was told to keep off known ways for a while. 188 moves, 147 waits, 11 free sinks. Its dance crosses from d6 to d4 over e4 without a wait, which the earlier programs did not allow; see "General search" and `METHODS.md` |
+| `data/tours/rules_10382.txt` | **10,382** | The exact search over all merges (`aimlns/plans/merges.py`, 2026-12-27) after it had learned a longer ending: the last wait has 4 levels, then the knight passes over g8 and steps up to h8. 187 moves, 147 waits, 15 free sinks. Its gathering is a new one: waits of 152 and 111 minutes on f5 and g4, and g8 is left alone after the climb. |
+| `data/tours/rules_10373.txt` | 10,373 | The general search (`general/`, 2026-12-27), which knows only the rules and gt, 90 seconds after it was told to keep off known ways for a while. 188 moves, 147 waits, 11 free sinks. Its dance crosses from d6 to d4 over e4 without a wait, which the earlier programs did not allow; see "General search" and `METHODS.md` |
 | `data/tours/rules_10372.txt` | 10,372 | The same run two minutes later, by re-routing a line of 10,242. 188 moves, 148 waits. Found again from nothing by a million-wide beam and by most islands of later runs, see "The general walk solver" |
 | `data/tours/rules_10367.txt` | 10,367 | Cloud session (2026-12-27): the plan of the 10,366 tour solved exactly by an integer program (`aimlns/plans/solve.py`), 8 seconds here. The same program had found `rules_10285.txt` and `rules_10290.txt` the day before |
 | `data/tours/rules_10366.txt` | 10,366 | The same search with a more general walk: the square that a group swap leaves behind may be fetched later, after useful waits (2026-12-26, 2 minutes; see "Fetching the stranded square later"). 186 moves, 147 waits, 9 free sinks |
@@ -918,6 +919,9 @@ FAMILY_LONGHOPS=1 ./build/boards2 --out DIR --breaks 24 --neighbours 1 ...      
 
 - **Hops were judged unfairly before.** `findBreaks` in `families.h` kept the first few paths of its enumeration for every pattern of flipped squares. Now it lists all paths and
   keeps those that lose least when the last square and any other one miss a visit. Then the dance with d4 and c4 flipped, the record's, reaches 10,372 too.
+- **10,382 came from the exact search, not from the fast one.** `plans/merges.py` got the same ending (`plan.py`, `planlib.cpp`; dances that end on f6 or e7) and all 98 boards that it had
+  bounded before (`plans/variants.py`). For the board ULLUUULULLLLLLL -5/-7 the bound was 10,387, and after 57 nodes it had 10,382 and the proof that this program holds nothing longer for the
+  board. The fast search had stopped at 10,317 for this ending.
 - **The longer ending:** the last wait has 4 levels instead of 3 if the knight then passes over g8 (a knight move inside its group) and steps up to h8. It costs a visit of g8, which the
   record needs earlier. Paths may now have leaves: f8 and one more square with two visits left hang on the path, the knight goes there and back.
 - **Late visits are worth little.** The general search can begin in the middle of a tour with visits given back:

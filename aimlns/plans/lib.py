@@ -53,7 +53,7 @@ def _floats(*x): return [_p(np.ascontiguousarray(a, np.float32), _F) for a in x]
 
 # ---- the dance
 def family_named(squares, last): return _L.family_named(squares.encode(), last.encode())
-def family_info(f): return dict(zip(('lastUp', 'low', 'need'), (_L.family_info(f, k) for k in range(3))))
+def family_info(f): return dict(zip(('lastUp', 'low', 'need', 'via'), (_L.family_info(f, k) for k in range(4))))
 def add_breaks(squares, last, breaks): _L.family_breaks(squares, last, breaks)
 
 

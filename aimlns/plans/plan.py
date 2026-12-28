@@ -19,6 +19,8 @@
 # program mixes these numbers; with the number given (`waits=`) its bound is within 10 minutes of the truth if there is a
 # tour with so many waits at all. So every number is searched on its own (`Plan.best`).
 #
+# The last square of a family may also be f6 or e7: then the tour ends over g8 (families.h, `via`), and one visit of g8 is kept for that.
+#
 # Not in the model: dance squares that the knight only passes, more than one exchange, waits during the dance.
 import collections
 import itertools
@@ -66,6 +68,7 @@ class Family:
             # a point that stays in the upper group sinks so many levels more in the dance than one in the lower group
             f.delta = 1 + x['need'] if x['lastUp'] else 1 - x['need']
             f.over = lib.family_ways(f.id)[way] if way >= 0 else []       # squares that the knight passes at the breaks
+            if x['via'] > 0: f.over = f.over + [(x['via'], int(x['lastUp']))]      # and before the last step: in the group of the last square
             cls.known[key] = f
         return cls.known[key]
 

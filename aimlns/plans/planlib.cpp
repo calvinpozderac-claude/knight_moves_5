@@ -32,15 +32,25 @@ static const int* startLevels() {
 // small dynamic program with exact weights.
 // up[i]: 1 if point i starts in the upper group, 0 in the lower one, -1 out of play. left: visits left.
 // edge[i]: how often the i-th step of the path is made (1, 3 or 5). Returns the minutes from the first wait to h8, or -1.
-static int danceOf(const Families::Path& x, const int8_t* up, const int8_t* left, int nUp, int nLow, int need, int* edge) {
+static int danceOf(const Families::Path& x, const int8_t* up, const int8_t* left, int nUp, int nLow, int need, int* edge, int* spurs = nullptr) {
   const int m = x.m, NO = -1000000;
   // points that sink with the waits on square i: at first, and after the next square has been used as well
-  int size[2] = {nLow, nUp}, early[32], late[32];
+  int size[2] = {nLow, nUp}, early[32], late[32], leaves[32][3] = {}, most[32] = {};   // leaves[i][k]: minutes of k visits to the leaves of square i, with the waits after them
   for (int i = 0; i < m; i++) {
     const int group = i & 1 ? 0 : 1, opposite = up[63 - x.p[i]];
     early[i] = size[group] - (opposite == group);
     if (opposite >= 0) size[opposite]--;
     if (i > 0) late[i - 1] = size[1 - group];
+    for (int j = 0; j < 2; j++) {
+      if (x.leaf[j] < 0 || x.at[j] != i) continue;
+      const int b = x.leaf[j], n = min<int>(2, left[b]);
+      if (n <= 0) return -1;
+      const int other = up[63 - b], first = size[1 - group] - (other == 1 - group);
+      if (other >= 0) size[other]--;
+      const int done = most[i];
+      for (int k = 1; k <= n && done + k <= 2; k++) leaves[i][done + k] = leaves[i][done] + 4 * (first + size[group]) + (k == 2 ? 4 * (size[1 - group] + size[group]) : 0);
+      most[i] = min(2, done + n);
+    }
   }
   // every step once: the first wait takes 3 levels, all others 4, the last one what the jump to h8 needs
   int base = early[m - 1] * (2 + need), more[32];
@@ -49,7 +59,7 @@ static int danceOf(const Families::Path& x, const int8_t* up, const int8_t* left
     more[i] = 4 * (early[i + 1] + late[i]);  // one more way back and forth on step i
   }
   int f[33][3];
-  int8_t from[33][3];
+  int8_t from[33][3], used[33][3];
   f[0][0] = 0;
   f[0][1] = f[0][2] = NO;
   for (int i = 0; i < m; i++) {
@@ -57,17 +67,21 @@ static int danceOf(const Families::Path& x, const int8_t* up, const int8_t* left
     if (k <= 0) return -1;
     for (int o = 0; o < 3; o++) {
       f[i + 1][o] = NO;
-      from[i + 1][o] = 0;
-      for (int a = 0; a + o + 1 <= k && a < 3; a++) {
-        const int v = f[i][a] + (i + 1 < m && !x.isCut(i) ? o * more[i] : o ? NO : 0);  // a break is passed only once
-        if (v > f[i + 1][o]) f[i + 1][o] = v, from[i + 1][o] = a;
-      }
+      from[i + 1][o] = used[i + 1][o] = 0;
+      for (int a = 0; a + o + 1 <= k && a < 3; a++)
+        for (int l = 0; l <= most[i] && a + o + 1 + l <= k; l++) {
+          const int v = f[i][a] + (i + 1 < m && !x.isCut(i) ? o * more[i] : o ? NO : 0) + leaves[i][l];  // a break is passed only once
+          if (v > f[i + 1][o]) f[i + 1][o] = v, from[i + 1][o] = a, used[i + 1][o] = l;
+        }
     }
   }
   if (f[m][0] < 0) return -1;
+  if (spurs) spurs[0] = spurs[1] = 0;
   if (edge)
     for (int i = m, o = 0; i > 0; i--) {
       if (i < m) edge[i - 1] = 2 * o + 1;
+      int l = used[i][o];
+      if (spurs) for (int j = 0; j < 2 && l; j++) if (x.leaf[j] >= 0 && x.at[j] == i - 1) spurs[j] = min(l, min<int>(2, left[x.leaf[j]])), l -= spurs[j];
       o = from[i][o];
     }
   return base + f[m][0];
@@ -98,7 +112,7 @@ struct Setting {  // a set of dance squares and the last one
     if (dance == squares && last == last_) return;
     dance = squares, last = last_;
     const auto& f = F.list[F.find(squares, last)];
-    need = f.end == 1 ? 2 : 1;
+    need = f.end == 1 || f.end == 4 ? 2 : 1;
     outside.clear();
     for (int q = 0; q < 64; q++) {
       const bool in = dance >> q & 1;
@@ -550,6 +564,7 @@ void ready() {
   done = true;
   initTables();
   initDance();
+  F.viaEnds = true;
   F.build();
 }
 int family(unsigned long long squares, int last) { return F.find(squares, last); }
@@ -576,13 +591,13 @@ int family_passes(int id, signed char* out, int most) {
 }
 int family_info(int id, int what) {
   const auto& f = F.list[id];
-  return what == 0 ? f.lastUp : what == 1 ? Families::lowerColour(f) : f.end == 1 ? 2 : 1;
+  return what == 3 ? f.via : what == 0 ? f.lastUp : what == 1 ? Families::lowerColour(f) : f.end == 1 || f.end == 4 ? 2 : 1;
 }
 // Minutes of the dance for every first square (columns) in several cases (rows). A case is -1 (nothing special), m: one
 // visit less on m, whose opposite stands in the upper group, or 64 + m: the same with the opposite out of play.
 void dance_table(int id, int pass, const signed char* up0, const signed char* left0, int cases, const int* which, int all, int* out) {
   const auto& f = F.list[id];
-  const int need = f.end == 1 ? 2 : 1;
+  const int need = f.end == 1 || f.end == 4 ? 2 : 1;
   for (int c = 0; c < cases; c++) {
     int8_t up[64], left[64];
     memcpy(up, up0, 64);
@@ -618,7 +633,7 @@ int dance_finish(int id, int pass, const char* line, char* text, int size) {
     s = t;
   }
   const auto& f = F.list[id];
-  const int x = s.z[s.pos], need = f.end == 1 ? 2 : 1;
+  const int x = s.z[s.pos], need = f.end == 1 || f.end == 4 ? 2 : 1;
   int8_t up[64], left[64];
   for (int i = 0; i < 64; i++) {
     up[i] = s.z[i] == x ? 1 : s.z[i] == x - 1 ? 0 : -1;
@@ -629,46 +644,91 @@ int dance_finish(int id, int pass, const char* line, char* text, int size) {
     if (up[q] != ((((q % 8 + q / 8) & 1) != Families::lowerColour(f)) ^ (int)(f.flip >> q & 1))) return -2000 - q;
   }
   const int nUp = count(up, up + 64, 1), nLow = count(up, up + 64, 0);
-  int best = -1, at = -1, edge[33];
+  // The best dance that can be played. Without a given way over the breaks, every way is tried whose squares have visits left and stand in the right groups.
   if (pass >= 0)
-    for (int k = 0; k < f.breaks; k++) {
+    for (int k = 0; k < f.passes[pass].count; k++) {
       const int q = f.passes[pass].q[k];
       if (up[q] != f.passes[pass].up[k] || !visitsLeft(s, q)) return -2500 - q;
     }
+  vector<pair<int, int>> order;
   for (int i = f.from; i < f.from + f.n; i++)
-    if (F.paths[i].p[0] == s.pos && (pass < 0 || (f.passes[pass].paths[(i - f.from) / 64] >> (i - f.from) % 64 & 1))) {
+    if (F.paths[i].p[0] == s.pos) {
       const int v = danceOf(F.paths[i], up, left, nUp, nLow, need, nullptr);
-      if (v > best) best = v, at = i;
+      if (v > 0) order.push_back({-v, i});
     }
-  if (at < 0) return -3000;
-  danceOf(F.paths[at], up, left, nUp, nLow, need, edge);
-  auto go = [&](int to) {
-    const int depth = s.z[s.pos] - s.z[to] + (jumpType[s.pos][to] == 1 ? 2 : 1);
-    if (depth < 0 || depth > 8 || !step(s, depth, to, t)) return false;
-    m.push_back({t.T - s.T, to});
-    s = t;
-    return true;
-  };
-  const auto& p = F.paths[at];
-  int broken = 0;
-  for (int i = 0; i + 1 < p.m; i++) {
-    if (p.isCut(i)) {
-      const int q = f.passes[pass].q[broken++], to = p.p[i + 1], depth = s.z[s.pos] - s.z[to] + 2;
-      if (depth < 0 || !step(s, depth, q, t)) return -4100 - i;
-      m.push_back({t.T - s.T, q});
-      s = t;
-      if (!step(s, 0, to, t)) return -4200 - i;
-      m.push_back({0, to});
-      s = t;
-      continue;
+  if (order.empty()) return -3000;
+  sort(order.begin(), order.end());
+  int why = -3500;
+  const State begin = s;
+  const vector<Move> way = m;
+  for (size_t o = 0; o < order.size() && o < 3000; o++) {
+    const auto& p = F.paths[order[o].second];
+    const int number = order[o].second - f.from;
+    int edge[33], spurs[2] = {};
+    danceOf(p, up, left, nUp, nLow, need, edge, spurs);
+    for (int w = f.breaks ? 0 : -1; w < (f.breaks ? (int)f.passes.size() : 0); w++) {
+      if (f.breaks && ((pass >= 0 && w != pass) || !(f.passes[w].paths[number / 64] >> number % 64 & 1))) continue;
+      if (f.breaks) {
+        bool fits = true;
+        const auto& y = f.passes[w];
+        for (int k = 0; k < y.count; k++) fits &= up[y.q[k]] == y.up[k] && visitsLeft(begin, y.q[k]) >= count(y.q, y.q + y.count, y.q[k]) + (y.q[k] == f.via);
+        if (!fits) continue;
+      }
+      s = begin, m = way;
+      auto go = [&](int to) {
+        const int depth = s.z[s.pos] - s.z[to] + (jumpType[s.pos][to] == 1 ? 2 : 1);
+        if (depth < 0 || depth > 8 || !step(s, depth, to, t)) return false;
+        m.push_back({t.T - s.T, to});
+        s = t;
+        return true;
+      };
+      auto spur = [&](int i) {  // to the leaves of square number i and back
+        for (int k = 0; k < 2; k++)
+          if (p.leaf[k] >= 0 && p.at[k] == i)
+            for (int j = 0; j < spurs[k]; j++) if (!go(p.leaf[k]) || !go(p.p[i])) return false;
+        return true;
+      };
+      auto play = [&]() {
+        int broken = 0;
+        if (!spur(0)) return -5500;
+        for (int i = 0; i + 1 < p.m; i++) {
+          if (p.isCut(i)) {   // a hop over one square
+            const int q = f.passes[w].q[broken++], to = p.p[i + 1], depth = s.z[s.pos] - s.z[to] + 2;
+            if (depth < 0 || !step(s, depth, q, t)) return -4100 - i;
+            m.push_back({t.T - s.T, q});
+            s = t;
+            if (!step(s, 0, to, t)) return -4200 - i;
+            m.push_back({0, to});
+            s = t;
+            if (!spur(i + 1)) return -5500;
+            continue;
+          }
+          if (!go(p.p[i + 1])) return -4000;
+          for (int j = 0; j < (edge[i] - 1) / 2; j++)
+            if (!go(p.p[i]) || !go(p.p[i + 1])) return -5000;
+          if (!spur(i + 1)) return -5500;
+        }
+        if (f.via > 0) {  // the last wait, then over g8 or h7
+          const int depth = s.z[s.pos] - s.z[63] + 2;
+          if (depth < 0 || !step(s, depth, f.via, t)) return -6100;
+          m.push_back({t.T - s.T, f.via});
+          s = t;
+          if (!step(s, 0, 63, t)) return -6200;
+          m.push_back({0, 63});
+          s = t;
+          return s.T;
+        }
+        return go(63) ? s.T : -6000;
+      };
+      const int r = play();
+      if (r > 0) {
+        snprintf(text, size, "%s", movesText(m).c_str());
+        return r;
+      }
+      why = r;
     }
-    if (!go(p.p[i + 1])) return -4000;
-    for (int j = 0; j < (edge[i] - 1) / 2; j++)
-      if (!go(p.p[i]) || !go(p.p[i + 1])) return -5000;
   }
-  if (!go(63)) return -6000;
-  snprintf(text, size, "%s", movesText(m).c_str());
-  return s.T;
+  return why;
 }
 
 // how many waits of a plan are left without those that belong to the walk
