@@ -903,6 +903,26 @@ python3 general/trace.py data/tours/rules_10373.txt                             
 - **The integer program of the cloud session** (`plans/solve.py`) shows that the gathering of the 10,372 tour has no longer tour in its model, for every cut
   from 30 to 47 waits. It has no path like the dance of 10,373, so that tour was out of its reach.
 
+### Dances with hops, the longer ending, and what visits are worth (2026-12-27, evening)
+
+`METHODS.md` has the table of all tests of that evening. How to run them (from the repo folder, after `make hops` in `aimlns/`):
+
+```
+cd aimlns; export DATA=../runs/cb/data5 WALK_EXCHANGES=1     # networks; one exchange of the groups
+./build/hops ../data/tours/rules_10373.txt 3f3f3f0f0f030300:f8 2 300 4 53 60      # the record's boards against all its dances with up to two hops
+./build/kbest OUT.txt --boards 7000 --least 10240 --keep 10335 LINES.tsv          # all walks close to the best, played by the real rules
+./build/tricks OUT.txt --least 10100 TOURS.txt                                    # tours that beat the model from the same board
+./build/freedance OUT.tsv --hop 12 LINES.tsv                                     # what a board would be worth with free hops
+FAMILY_LONGHOPS=1 ./build/boards2 --out DIR --breaks 24 --neighbours 1 ...        # the search with hops over one or three squares
+```
+
+- **Hops were judged unfairly before.** `findBreaks` in `families.h` kept the first few paths of its enumeration for every pattern of flipped squares. Now it lists all paths and
+  keeps those that lose least when the last square and any other one miss a visit. Then the dance with d4 and c4 flipped, the record's, reaches 10,372 too.
+- **The longer ending:** the last wait has 4 levels instead of 3 if the knight then passes over g8 (a knight move inside its group) and steps up to h8. It costs a visit of g8, which the
+  record needs earlier. Paths may now have leaves: f8 and one more square with two visits left hang on the path, the knight goes there and back.
+- **Late visits are worth little.** The general search can begin in the middle of a tour with visits given back:
+  `KM5_START=FILE general/build/evolve ..`, FILE: a tour, the jump, and lines like `h5=3 g4=3`. From nothing it finds the best end of a tour within a minute.
+
 ## Training
 
 Run from the repo root. Each run directory gets `log.txt`, `log.csv`, `best_overall.txt` (the

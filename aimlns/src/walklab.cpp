@@ -45,7 +45,7 @@ struct Lab {
     }
     const auto& f = F.list[t.family];
     const Families::Family::Pass* way = nullptr;
-    if (f.breaks && !waysToPass(z, visits, t.s.offset, 0, f, &way, 1)) return false;
+    if (f.breaks && !waysToPass(F, z, visits, t.s.offset, 0, 0, f, &way, 1)) return false;
     return w.setup(F, t.family, z, t.s.offset, 0, t.s.pos, visits, out, 900, way);
   }
   static void positions(Walk& w, int wide, int narrow, u64 seed, vector<Position>& result) {

@@ -58,35 +58,47 @@ static inline bool h8Fits(const Board& b, const Families::Family& f) {
 // a family is out of the question if it loses more than this; early sits of the dance explain a loss
 static inline float mostLoss(const Board& b) { return 450 + 240 * PC(b.out); }
 static inline float roughLoss(const Board& b, const Families::Family& f) {
+  if (f.via > 0 && (b.visits[f.via] < 1 || b.code[f.via] >> 2 == 3)) return 1e5;
   float r = 100 * PC(b.out & ~f.squares & ~rev64(f.squares));
   for (u64 t = f.squares; t; t &= t - 1) r += 80 * b.missing[__builtin_ctzll(t)];
   return r;
 }
 
-// Ways to pass the breaks of a dance path that a board allows: visits left and in the right group. Those that leave the
-// most visits first; at most `most`.
-static int waysToPass(const int16_t* z, const int* visits, int up, int low, const Families::Family& f,
+// Ways to pass the breaks of a dance path that a board allows: visits left and in the right group. At most `most`, those first whose paths lose least with
+// the visits that are left on the dance squares; a little credit for squares with visits to spare.
+static int waysToPass(const Families& F, const int16_t* z, const int* visits, int up, int low, u64 out, const Families::Family& f,
                       const Families::Family::Pass** way, int most) {
   auto fits = [&](int q, bool above) {  // the groups swap roles during the walk
-    return visits[q] > 0 && z[q] <= up && (z[q] == low) == above;
+    return visits[q] > (q == f.via) && z[q] <= up && (z[q] == low) == above;
   };
-  int n = 0, value[8];
+  float loss[64 * Families::Family::PASS_WORDS];
+  bool known = false;
+  int n = 0;
+  float value[8];
   for (auto& x : f.passes) {
     int least = 3, v = 0;  // visits left on the squares after this
-    for (int k = 0; k < f.breaks; k++) {
+    for (int k = 0; k < x.count; k++) {
       if (!fits(x.q[k], x.up[k])) {
         least = -1;
         break;
       }
-      const int rest = visits[x.q[k]] - count(x.q, x.q + f.breaks, x.q[k]);
+      const int rest = visits[x.q[k]] - count(x.q, x.q + x.count, x.q[k]);
       least = min(least, rest), v += rest;
     }
     if (least < 0) continue;
-    v += 8 * least;
-    int k = n < most ? n++ : value[n - 1] < v ? n - 1 : n;
+    if (!known) {
+      known = true;
+      int8_t left[64];
+      for (int q = 0; q < 64; q++) left[q] = z[q] > up ? 0 : visits[q];
+      for (int i = 0; i < f.n; i++) loss[i] = Families::pathLoss(F.paths[f.from + i], left, out, f.end);
+    }
+    float lose = 1e9;
+    for (int i = 0; i < f.n; i++) if (x.paths[i / 64] >> i % 64 & 1) lose = min(lose, loss[i]);
+    const float worth = 2 * v + 8 * least - lose;
+    int k = n < most ? n++ : value[n - 1] < worth ? n - 1 : n;
     if (k == n) continue;
-    for (; k > 0 && value[k - 1] < v; k--) value[k] = value[k - 1], way[k] = way[k - 1];
-    value[k] = v, way[k] = &x;
+    for (; k > 0 && value[k - 1] < worth; k--) value[k] = value[k - 1], way[k] = way[k - 1];
+    value[k] = worth, way[k] = &x;
   }
   return n;
 }
@@ -104,7 +116,7 @@ static float predict(Walk& w, const Families& F, const State& s, const Board& b,
     if (run(nullptr) < -1e8) return -1e9;
   } else {
     const Families::Family::Pass* way[4];
-    const int n = waysToPass(s.z, b.visits, b.up, b.low, f, way, width < 60 ? 1 : 3);
+    const int n = waysToPass(F, s.z, b.visits, b.up, b.low, b.out, f, way, width < 60 ? 1 : 3);
     int at = 0;
     double best = -1e9;
     for (int i = 0; i < n; i++) {
@@ -160,8 +172,8 @@ static int playExact(W& w, const Families& F, const State& board, int family, ve
   for (size_t k = 0; k < n; k++) {
     const auto& x = F.paths[order[k].second / 4];
     const int start = 2 * (order[k].second % 4);
-    int edge[33];
-    if (!Families::pattern(x, left, edge, start)) continue;
+    int edge[33], spurs[2] = {};
+    if (!Families::pattern(x, left, edge, start, spurs)) continue;
     State u = s;
     vector<Move> m;
     auto go = [&](int to) {  // wait as long as the jump allows
@@ -171,25 +183,48 @@ static int playExact(W& w, const Families& F, const State& board, int family, ve
       u = t;
       return true;
     };
-    auto pass = [&](int to) {  // at a break: over a square q with a visit left, by a single step and a knight move
-      const int from = u.pos;
-      for (u64 r = Families::passing(from, to) & ~f.squares; r; r &= r - 1) {
-        const int q = __builtin_ctzll(r), depth = u.z[from] - u.z[jumpType[from][q] == 1 ? q : to] + 2;
-        State v;
-        if (visitsLeft(u, q) <= 0 || depth < 0 || depth > 8 || !step(u, depth, q, v) || !step(v, 0, to, t)) continue;
-        m.push_back({v.T - u.T, q});
-        m.push_back({0, to});
-        u = t;
+    auto pass = [&](int to) {  // at a break: a hop over squares with visits left
+      const int from = u.pos, depth = u.z[from] - u.z[to] + 2;
+      if (depth < 0 || depth > 8) return false;
+      for (auto& h : Families::hops(from, to)) {
+        if (h.squares & f.squares) continue;
+        State v = u;
+        bool legal = true;
+        for (int j = 0; j <= h.n && legal; j++) {
+          const int q = j < h.n ? h.q[j] : to;
+          State o;
+          legal = (j == h.n || visitsLeft(v, q) > (q == f.via)) && step(v, j ? 0 : depth, q, o);
+          v = o;
+        }
+        if (!legal) continue;
+        m.push_back({v.T - u.T, h.q[0]});
+        for (int j = 1; j <= h.n; j++) m.push_back({0, j < h.n ? h.q[j] : to});
+        u = v;
         return true;
       }
       return false;
     };
     bool ok = true;
+    auto spur = [&](int i) {  // to the leaves of square number i and back
+      for (int k = 0; k < 2; k++)
+        if (x.leaf[k] >= 0 && x.at[k] == i)
+          for (int j = 0; j < spurs[k] && ok; j++) ok = go(x.leaf[k]) && go(x.p[i]);
+    };
+    spur(start);
     for (int i = start; i + 1 < x.m && ok; i++) {
       ok = x.isCut(i) ? pass(x.p[i + 1]) : go(x.p[i + 1]);
       for (int j = 0; j < (edge[i] - 1) / 2 && ok; j++) ok = go(x.p[i]) && go(x.p[i + 1]);
+      if (ok) spur(i + 1);
     }
-    if (ok && go(63) && u.T > best) {
+    auto over = [&]() {  // the last wait, then over g8 or h7
+      const int depth = u.z[u.pos] - u.z[63] + 2;
+      State v;
+      if (depth < 0 || depth > 8 || visitsLeft(u, f.via) <= 0 || !step(u, depth, f.via, v) || !step(v, 0, 63, t)) return false;
+      m.push_back({v.T - u.T, f.via}), m.push_back({0, 63});
+      u = t;
+      return true;
+    };
+    if (ok && (f.via > 0 ? over() : go(63)) && u.T > best) {
       best = u.T;
       dance = m;
     }

@@ -2,6 +2,8 @@
 //   probe check FILE..                      replays tours: minutes, jumps, legal or not
 //   probe keep NET FILE.. [--width 100,300] how often a beam that starts on a tour still holds it 20 jumps later and at the end
 //   probe speed NET FILE                    positions per second on one thread
+//   probe trace FILE                        the first tour jump by jump
+//   probe gift NET FILE --cut 120 --width 2000 [--runs 3 --noise .1 --whim .1]    what one square's visits would be worth if it got them back there
 //   probe wide NET FILE --width 100000 [--runs 8] [--whim .2] [--noise .1] [--cut 0]    one wide beam per run, from the start or from a cut of the first tour
 //   probe finish NET FILE --width 300 --out OUT [--least 10300]    plays openings to the end: rows of FILE end with the moves of an opening;
 //                                           OUT gets every tour of `least` minutes or more
@@ -24,6 +26,29 @@ int main(int argc, char** argv) {
         cout << argv[i] << ": " << (ok ? "ok " : "NOT a legal gt tour in whole levels, ") << l.T << " minutes, " << l.m.size() << " jumps" << endl;
         break;
       }
+    }
+    return 0;
+  }
+  if (what == "trace") {   // jump by jump: the wait, the group, what the opposite point did, and how many points stand on which level
+    vector<Line> l = readTours(argv[2], 1);
+    if (l.empty()) { cerr << "no legal tour\n"; return 1; }
+    vector<Pos> s;
+    replay(l[0].m, s);
+    int level = 0;
+    printf("%d minutes, %zu jumps\n", l[0].T, l[0].m.size());
+    for (size_t k = 0; k < l[0].m.size(); k++) {
+      const Pos& a = s[k];
+      const u64 m = groupOf(a);
+      const int d = l[0].m[k].d, o = 63 - a.p, h = a.h[o];
+      map<int, int> n;
+      for (int i = 0; i < 64; i++) n[s[k + 1].h[i] == GONE ? 999 : s[k + 1].h[i]]++;
+      const int next = level - d + (heightAfter(a, m, d, l[0].m[k].q) + d);
+      if (d) printf("%3zu at %4d waits %2d x %2d, opposite %+d->%+d ", k + 1, level, d, PC(m), h, h ? h + 2 * d : d);
+      else printf("%3zu at %4d %-32s ", k + 1, level, "");
+      level = next;
+      printf("-> %4d T %5d |", level, s[k + 1].T);
+      for (auto& [x, c] : n) if (x < 60) printf(" %d:%d", level + x, c);
+      printf("\n");
     }
     return 0;
   }
@@ -50,6 +75,50 @@ int main(int argc, char** argv) {
     else if (string(argv[i]) == "--alike") alike = stod(argv[++i]);
     else if (string(argv[i]) == "--out") out = argv[++i];
     else files.push_back(argv[i]);
+  }
+  if (what == "gift") {   // what would more visits be worth? One square after the other gets all three back at --cut
+    vector<Line> l;
+    for (auto& f : files) for (auto& x : readTours(f, 1)) l.push_back(x);
+    vector<Pos> s;
+    replay(l[0].m, s);
+    vector<pair<int, int>> r(65, {0, 0});
+    atomic<int> next{0};
+    vector<thread> th;
+    for (int k = 0; k < threads; k++)
+      th.emplace_back([&] {
+        Beam b;
+        for (int q; (q = next++) < 65;) {
+          vector<Pos> t = s;
+          Pos& x = t[cut];
+          const int v = q < 64 ? (int)(x.v0 >> q & 1) + 2 * (int)(x.v1 >> q & 1) : 0;
+          if (q == 63 || (q < 64 && (v == 3 || x.h[q] > 6))) continue;
+          if (q < 64) x.v0 |= bit(q), x.v1 |= bit(q);
+          for (int w : widths)
+            for (int i = 0; i < runs; i++) {
+              Settings p;
+              p.width = w, p.seed = i + 1, p.noise = i ? noise : 0, p.whim = i ? whim : 0, p.style = i > 1 ? whim : 0, p.styleFrom = cut, p.alike = alike;
+              b.run(net, p, l[0], t, cut);
+              if (!b.found.empty() && b.found[0].T > r[q].first) {
+                r[q] = {b.found[0].T, 3 - v};
+                if (!out.empty()) {
+                  // the squares from the cut on; no legal tour of the real game
+                  Line y = b.tour(b.found[0], l[0]);
+                  string z;
+                  for (size_t j = cut; j < y.m.size(); j++) z += " " + to_string(y.m[j].d) + nm(y.m[j].q);
+                  lock_guard<mutex> g(*new mutex);
+                  ofstream(out + "." + (q < 64 ? nm(q) : "none")) << b.found[0].T << ":" << z << "\n";
+                }
+              }
+            }
+        }
+      });
+    for (auto& t : th) t.join();
+    printf("cut %d, %d minutes there; best end without a gift %d\n", cut, s[cut].T, r[64].first);
+    vector<pair<int, int>> o;
+    for (int q = 0; q < 63; q++) if (r[q].first) o.push_back({r[q].first - r[64].first, q});
+    sort(o.rbegin(), o.rend());
+    for (auto& [g, q] : o) printf("  %s +%d visits: %+d (%.0f each), stands %+d\n", nm(q).c_str(), r[q].second, g, (double)g / r[q].second, s[cut].h[q]);
+    return 0;
   }
   if (what == "finish") {
     vector<Line> open;

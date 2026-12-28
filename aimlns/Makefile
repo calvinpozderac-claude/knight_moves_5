@@ -47,7 +47,13 @@ build/boards2: src/boards.cpp $(NEW) $(NEW2) $(HEADERS)
 build/walklab2: src/walklab2.cpp $(NEW) $(NEW2) $(HEADERS)
 	mkdir -p build
 	$(CXX) $(BOARDFLAGS) -std=c++17 -pthread -o $@ src/walklab2.cpp
-build/relax build/beamvar: build/%: lab/%.cpp $(NEW) $(NEW2) $(HEADERS)
+# dances with hops, leaves and the longer ending (2026-12-27): tests on single boards, every one says how to call it
+HOPS = hops hopwhy hopsets kbest reserve tricks freedance
+hops: $(addprefix build/,$(HOPS)) build/countbreaks
+build/countbreaks: lab/countbreaks.cpp $(NEW) $(HEADERS)
+	mkdir -p build
+	$(CXX) $(BOARDFLAGS) -std=c++17 -pthread -o $@ $<
+build/relax build/beamvar $(addprefix build/,$(HOPS)): build/%: lab/%.cpp $(NEW) $(NEW2) $(HEADERS)
 	mkdir -p build
 	$(CXX) $(BOARDFLAGS) -std=c++17 -pthread -DGENERAL -o $@ $<
 $(addprefix build/,$(GENERAL)): build/%2: lab/%.cpp $(NEW) $(NEW2) $(HEADERS)
@@ -74,7 +80,7 @@ bench: all
 clean:
 	rm -rf build
 
-.PHONY: all lab general test bench clean
+.PHONY: all lab general hops test bench clean
 
 # the exact searches of the cloud session (plans/, 2026-12-27); they need numpy, highspy and pyscipopt
 plans: build/libplan.so build/libmerge.so

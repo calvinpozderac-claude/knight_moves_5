@@ -19,7 +19,8 @@ struct Args {
   string out, net;
   vector<string> start;
   int threads = 24, low = 40, high = 400, boot = 300, pool = 60, niche = 4, stall = 1500, first = 24, free = 20;
-  double hours = 1, lessons = .25, mainShare = .3, noise = .15, alike = .15, wild = .15, whim = .15, slope = 12, wide = 100;
+  double hours = 1, lessons = .25, mainShare = .3, noise = .15, alike = .15, wild = .15, whim = .15, style = .15, slope = 12, wide = 100, strata = 0;
+  int below = 99, belowUntil = 0;   // all runs: before so many jumps not higher than this level
   int early = 2500;    // until some tour is that long, every island works for itself and without the network
   int themes = 9000;   // islands get handicaps once a tour is that long
   u64 seed = 1;
@@ -132,7 +133,7 @@ struct Shares {
     return t;
   }
 };
-static Shares where({"start", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}), how({"net", "keep", "leave", "whim", "whim keep", "off", "off whim"}), wide({"40-100", "100-250", "250-600", "600-1500", "1500-4000"});
+static Shares where({"start", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}), how({"net", "keep", "leave", "whim", "whim keep", "off", "off whim", "style", "style keep", "off style"}), wide({"40-100", "100-250", "250-600", "600-1500", "1500-4000"});
 static mutex logMu, bestMu;
 static Line bestTour;
 static double t0;
@@ -177,7 +178,7 @@ struct Island {
   unique_ptr<Population> pop;
   int number = 0, since = 0, best = 0;
   double born = 0;
-  int kind = 0;             // 0: none, 1: whims, 2: off the known ways
+  int kind = 0;             // 0: none, 1: whims, 2: off the known ways, 3: a style
   u64 whimSeed = 0;
   float whim = 0;
   int offFrom = 0, offTo = 0;
@@ -186,6 +187,7 @@ struct Island {
     char x[80];
     if (kind == 1) snprintf(x, sizeof x, "whims of %.2f", whim);
     else if (kind == 2) snprintf(x, sizeof x, "off the known ways at jumps %d-%d", offFrom, offTo);
+    else if (kind == 3) snprintf(x, sizeof x, "style of %.2f at jumps %d-%d", whim, offFrom, offTo);
     else snprintf(x, sizeof x, "free");
     return x;
   }
@@ -200,8 +202,9 @@ static unique_ptr<Population> freshPopulation() {
 }
 
 static void handicap(Island& i, u64& r) {
-  i.kind = bestTour.T < A.themes ? 0 : 1 + rng(r) % 2;
+  i.kind = bestTour.T < A.themes ? 0 : 1 + rng(r) % 3;
   if (i.kind == 1) i.whimSeed = rng(r) | 1, i.whim = .08 * exp(uniform(r) * log(6.));
+  if (i.kind == 3) i.whimSeed = rng(r) | 1, i.whim = .05 * exp(uniform(r) * log(8.)), i.offFrom = rng(r) % 165, i.offTo = i.offFrom + 15 + rng(r) % 90;
   if (i.kind == 2) {
     shared_lock<shared_mutex> g(netMu);
     i.off = known, i.offFrom = 4 + rng(r) % 125, i.offTo = i.offFrom + 5 + rng(r) % 45;
@@ -222,7 +225,7 @@ static void work(int id) {
   while (!stop) {
     const auto n = current();
     Settings p;
-    p.seed = rng(r), p.free = A.free, p.alike = A.alike;
+    p.seed = rng(r), p.free = A.free, p.alike = A.alike, p.below = A.below, p.belowUntil = A.belowUntil;
     p.width = A.low * exp(uniform(r) * log((double)A.high / A.low));
     const bool early = bestTour.T < A.early, blind = n->power <= 0;   // early: the network would only make all islands alike
     const bool main = !early && uniform(r) < A.mainShare && mainPop->size() > 0;
@@ -241,15 +244,18 @@ static void work(int id) {
       static const int WIDTH[6] = {40, 100, 250, 600, 1500, 4000};
       p.width = WIDTH[size] * exp(uniform(r) * log((double)WIDTH[size + 1] / WIDTH[size]));
       if (as == 3 || as == 4 || as == 6) p.whim = A.whim * 2 * uniform(r);
+      if (as >= 7) p.style = A.style * 2 * uniform(r), p.styleFrom = rng(r) % 175, p.styleTo = p.styleFrom + 10 + rng(r) % 90;
       shared_ptr<vector<u64>> off;
-      if (as >= 5) {   // keep off all known ways for a while
+      if (as == 5 || as == 6 || as == 9) {   // keep off all known ways for a while
         shared_lock<shared_mutex> g(netMu);
         off = known, p.known = off.get();
         p.offFrom = 4 + rng(r) % 130, p.offTo = p.offFrom + 3 + rng(r) % 30;
       }
       if (!main && mine.kind == 1) p.whim = mine.whim, p.whimSeed = mine.whimSeed;
+      if (!main && mine.kind == 3) p.style = mine.whim, p.whimSeed = mine.whimSeed, p.styleFrom = mine.offFrom, p.styleTo = mine.offTo;
       if (!main && mine.kind == 2) p.known = mine.off.get(), p.offFrom = mine.offFrom, p.offTo = mine.offTo;
       if (uniform(r) < .5) p.noise = A.noise * uniform(r);
+      if (uniform(r) < A.strata) p.strata = .2 + .7 * uniform(r);
       if (nothing || (at == 0 && !early && !blind) || (early && uniform(r) < .1)) {   // from the very start
         line = none, states.assign(1, startPos()), at = 0;
         if (early || blind) p.plain = true, p.noise = 2 + 4 * uniform(r), p.width = A.boot, p.minutes = .1, p.gap = .5, p.whim = 0;
@@ -260,7 +266,7 @@ static void work(int id) {
         const int len = line.m.size();
         if (at == 0) at = 1 + rng(r) % 10;
         cut = min(len - 2, (int)((at - 1 + uniform(r)) * len / 10));
-        p.keep = as == 1 || as == 4, p.leave = as == 2;
+        p.keep = as == 1 || as == 4 || as == 8, p.leave = as == 2;
         if (early || blind || uniform(r) < A.wild * max(.02, 1 - bestTour.T / 6000.)) {   // a plain score with random weights, for other ideas than the network's
           p.plain = true, p.minutes = 1, p.whim = 0;
           p.gap = .03 * exp(uniform(r) * log(30.)), p.noise = .2 * exp(uniform(r) * log(20.));
@@ -355,6 +361,11 @@ int main(int argc, char** argv) {
     else if (a == "--alike") A.alike = stod(val());
     else if (a == "--wild") A.wild = stod(val());
     else if (a == "--whim") A.whim = stod(val());
+    else if (a == "--style") A.style = stod(val());
+    else if (a == "--strata") A.strata = stod(val());
+    else if (a == "--below") A.below = stoi(val());
+    else if (a == "--early") A.early = stoi(val());
+    else if (a == "--until") A.belowUntil = stoi(val());
     else if (a == "--slope") A.slope = stod(val());
     else if (a == "--wide") A.wide = stod(val());
     else if (a == "--themes") A.themes = stoi(val());

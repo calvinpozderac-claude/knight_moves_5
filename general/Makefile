@@ -8,4 +8,9 @@ build/%: src/%.cpp $(HEADERS)
 	$(CXX) $(FLAGS) -o $@ $<
 clean:
 	rm -rf build
-.PHONY: all clean
+# the easier game in which every square is one jump away (rules.h)
+anywhere: build/evolve_any build/probe_any
+build/%_any: src/%.cpp $(HEADERS)
+	mkdir -p build
+	$(CXX) $(FLAGS) -DANYWHERE -o $@ $<
+.PHONY: all clean anywhere

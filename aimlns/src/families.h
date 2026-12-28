@@ -17,23 +17,34 @@ struct Families {
     uint8_t p[31];
     int8_t m;                          // number of squares
     int8_t cut[4] = {-1, -1, -1, -1};  // breaks come after these squares
+    // Up to two squares that hang on the path: the knight goes there from square number at[] once or twice and comes back each time. That suits squares with one
+    // or two visits left: in a row of squares two of them must stand at the right distance, or a third visit is lost.
+    int8_t leaf[2] = {-1, -1}, at[2] = {-1, -1};
+    int leavesBefore(int i) const { return (leaf[0] >= 0 && at[0] < i) + (leaf[1] >= 0 && at[1] < i); }
     bool isCut(int i) const { return i == cut[0] || i == cut[1] || i == cut[2] || i == cut[3]; }
   };
   struct Family {
     u64 squares;
     int8_t m, last;
-    int8_t end;          // jump type from the last square to h8: 1 or 2 (3 with knightEnds)
+    int8_t end;          // jump type from the last square to h8: 1 or 2 (3 with knightEnds, 4: over `via`)
+    // After the last wait the knight may also pass over g8 or h7, with a knight move inside its group and then a single step to h8. That needs a visit there,
+    // but the last wait has 4 levels, 18 minutes more than from f8. The pair of that square is left out of the dance. `last` is then a code of the same colour:
+    // e7 and f6 stand for themselves, a1 for h6 (all over g8), g5 for itself, c3 for f8 and e3 for f6 (over h7).
+    int8_t via = -1;
+    bool free = false;  // no paths: a dance that could go over its squares in any order (a bound for dances with hops, lab/freedance.cpp)
     int from, n, few;    // its paths in `paths`; the first `few` are a varied sample, enough to judge a position
     bool lastUp;         // the last square starts the dance in the upper group
     uint8_t choice[32];  // for each pair k: 0 if the dance uses square k, 1 for its opposite, 2 for neither; +3 if that
                          // square is flipped
     u64 flip = 0;        // squares in the other group than their colour says
     int8_t breaks = 0;
+    static constexpr int PASS_WORDS = 3;  // a family with breaks keeps up to 64 times as many paths
     // ways to pass the breaks: a square for each one, and whether it must start the dance in the upper group
     struct Pass {
       int8_t q[4] = {-1, -1, -1, -1};
       bool up[4] = {};
-      u64 paths[2] = {};  // the paths of the family that can be passed this way
+      int8_t count = 0;    // so many squares; a longer hop needs three of them
+      u64 paths[PASS_WORDS] = {};  // the paths of the family that can be passed this way
     };
     vector<Pass> passes;
     float bonus;  // ideal minutes against a path of 30 squares that ends two steps from h8 (for sorting only)
@@ -53,7 +64,15 @@ struct Families {
   // group: in the other one the last wait has 2 levels, in the same one it has none.
   bool knightEnds = false;
   static constexpr float SAME_GROUP = 36;  // what it costs if h8 stands in the group of the last square
-  static float endLoss(int end) { return end == 1 ? -17 : end == 2 ? 0 : 18; }
+  static float endLoss(int end) { return end == 1 ? -17 : end == 2 ? 0 : end == 4 ? -18 : 18; }
+  struct Over { int last, via, code; };
+  static const vector<Over>& overs() { static const vector<Over> v{{52, 62, 52}, {45, 62, 45}, {47, 62, 0}, {38, 55, 38}, {61, 55, 18}, {45, 55, 20}}; return v; }
+  static const Over* overOf(int code) { for (auto& o : overs()) if (o.code == code) return &o; return nullptr; }
+#ifdef GENERAL
+  bool viaEnds = !getenv("FAMILY_NOVIA");
+#else
+  bool viaEnds = false;  // walk.h does not know them
+#endif
 
   void build() {
     for (int last = 1; last < 63; last++)
@@ -62,11 +81,22 @@ struct Families {
         extend(last, 1u | 1u << orb(last), 1);
       }
     map<pair<u64, int>, vector<int>> groups;
-    for (int i = 0; i < (int)paths.size(); i++) {
-      u64 h = 0;
-      for (int k = 0; k < paths[i].m; k++) h |= 1ULL << paths[i].p[k];
-      groups[{h, paths[i].p[paths[i].m - 1]}].push_back(i);
-    }
+    size_t done = 0;
+    auto group = [&](int code) {
+      for (; done < paths.size(); done++) {
+        const auto& x = paths[done];
+        u64 h = 0;
+        for (int k = 0; k < x.m; k++) h |= 1ULL << x.p[k];
+        groups[{h, code < 0 ? x.p[x.m - 1] : code}].push_back(done);
+      }
+    };
+    group(-1);
+    if (viaEnds)
+      for (auto& o : overs()) {
+        stack[0] = o.last;
+        extend(o.last, 1u | 1u << orb(o.last) | 1u << orb(o.via), 1);
+        group(o.code);
+      }
     vector<Path> sorted;
     sorted.reserve(paths.size());
     for (auto& g : groups) {
@@ -77,6 +107,7 @@ struct Families {
       f.n = g.second.size();
       f.m = paths[g.second[0]].m;
       f.end = jumpType[(int)f.last][63];
+      if (const Over* o = f.end ? nullptr : overOf(f.last)) f.end = 4, f.via = o->via;
       f.lastUp = f.m % 2 == 1;  // the first square is always in the upper group
       for (int k = 0; k < 32; k++) f.choice[k] = f.squares >> k & 1 ? 0 : f.squares >> (63 - k) & 1 ? 1 : 2;
       f.bonus = (f.m == 31 ? 83 : f.m < 30 ? -204 * (30 - f.m) : 0) - (f.end == 3 || f.m < 31 ? endLoss(f.end) : 0);
@@ -97,6 +128,11 @@ struct Families {
       }
       f.few = sorted.size() - f.from;
       for (int i : rest) sorted.push_back(paths[i]);
+      if (f.via > 0 && f.m == 30) {
+        const size_t old = sorted.size();
+        leafPaths(f.squares, overOf(f.last)->last, sorted);
+        if (sorted.size() > old) f.n += sorted.size() - old, f.few = f.n;
+      }
       list.push_back(f);
     }
     paths.swap(sorted);
@@ -132,59 +168,116 @@ struct Families {
     int last, breaks;
     map<u64, vector<Path>> paths;  // by flipped squares
   };
+  // All of them, if there are not too many: up to 3,000 for every pattern of flipped squares, picked at random. Those that cannot be passed are left out: at
+  // every break there must be a square that the dance leaves out and that is still in play. (Until 2026-12-27 only the first 2 to 12 paths of the search were
+  // kept for each pattern and first square. Those had their breaks late in the dance, and most good dances with breaks were never seen.)
+  static u64 goneAt(const Path& x, u64 squares, int i) {   // what a hop after square number i cannot use: dance squares, and points that are lost by then
+    u64 gone = squares | 1ULL | 1ULL << 63;
+    for (int j = 0; j <= i; j++) gone |= 1ULL << (63 - x.p[j]);
+    for (int k = 0; k < 2; k++) if (x.leaf[k] >= 0 && x.at[k] <= i) gone |= 1ULL << (63 - x.leaf[k]);
+    return gone;
+  }
+  static u64 passSquares(const Path& x, u64 squares, int i) { return passing(x.p[i], x.p[i + 1]) & ~goneAt(x, squares, i); }
   static Broken findBreaks(u64 squares, int last, int breaks) {
     Broken r{squares, last, breaks, {}};
     const int m = PC(squares);
-    if (!(squares >> last & 1) || m > 31) return r;
-    unordered_map<u64, int> count;  // paths kept with the same flipped squares and the same first square
+    const Over* over = jumpType[last][63] ? nullptr : overOf(last);
+    if (over) last = over->last;
+    if (!(squares >> last & 1) || m > 31 || (over && ((squares >> over->via | squares >> (63 - over->via)) & 1))) return r;
+    unordered_map<u64, long> seen;  // paths met with the same flipped squares
+    u64 dice = squares * 0x9E3779B97F4A7C15ULL ^ (u64)last << 32 ^ breaks | 1;
     u64 linked[64] = {};            // squares of the same colour that a single step and a knight move connect
     for (int b = 0; b < 63; b++)
       for (int c = 0; c < 63; c++)
-        if (b != c && (squares >> b & squares >> c & 1) && (passing(b, c) & ~squares)) linked[b] |= 1ULL << c;
+        if (b != c && (squares >> b & squares >> c & 1))
+          for (auto& h : hops(b, c)) if (!(h.squares & squares)) { linked[b] |= 1ULL << c; break; }
     int way[32];
     long nodes = 0;
-    // backwards from the last square; done: breaks so far, flip: flipped squares so far
-    const int most = breaks == 1 ? 12 : breaks == 2 ? 4 : 2;
-    auto go = [&](auto& self, int q, u64 used, int length, int done, u64 flip) -> void {
-      if (++nodes > 300000000) return;
-      if (used == squares) {
-        if (done < breaks) return;
-        const u64 first = way[m - 1];
-        if (count[flip ^ (first + 1) * 0x9E3779B97F4A7C15ULL]++ >= most) return;
-        Path x;
-        x.m = m;
-        for (int i = 0; i < m; i++) x.p[i] = way[m - 1 - i];
-        int k = 0;
-        for (int i = 0; i + 1 < m; i++)
-          if (jumpType[x.p[i]][x.p[i + 1]] != 1) x.cut[k++] = i;
-        r.paths[flip].push_back(x);
-        return;
+    auto keep = [&](const Path& x, u64 flip) {
+      auto& list = r.paths[flip];
+      const long n = seen[flip]++;
+      const long most = longHops ? 400 : 3000;
+      if (n < most) {
+        list.push_back(x);
+      } else {
+        dice ^= dice << 13, dice ^= dice >> 7, dice ^= dice << 17;
+        if (const long at = dice % (n + 1); at < most) list[at] = x;
       }
-      const u64 open = squares & ~used;
-      int parts = 0;  // the open squares must hang together, up to the breaks that are still to come
-      for (u64 rest = open; rest;) {
-        u64 seen = rest & -rest;
-        for (u64 last = 0; last != seen;) {
-          last = seen;
-          for (u64 t = seen; t; t &= t - 1) seen |= STEP1[__builtin_ctzll(t)] & open;
+    };
+    // all paths through the squares `todo`; the other two dance squares, if there are any, hang on the path as leaves
+    auto cover = [&](u64 todo, int leafA, int leafB, long limit) {
+      nodes = 0;
+      int8_t few[64];
+      for (int q = 0; q < 64; q++) few[q] = (squares >> q & 1 ? 3 : 0) - (q == leafA || q == leafB);
+      float least = 1e6;
+      // backwards from the last square; done: breaks so far, flip: flipped squares so far
+      auto go = [&](auto& self, int q, u64 used, int length, int done, u64 flip) -> void {
+        if (++nodes > limit) return;
+        if (used == todo) {
+          if (done < breaks) return;
+          Path x;
+          x.m = length;
+          for (int i = 0; i < length; i++) x.p[i] = way[length - 1 - i];
+          int k = 0;
+          for (int i = 0; i + 1 < length; i++)
+            if (jumpType[x.p[i]][x.p[i + 1]] != 1) x.cut[k++] = i;
+          auto passable = [&](const Path& y) {
+            for (int j = 0; j < breaks; j++) if (!canHop(y, squares, y.cut[j])) return false;
+            return true;
+          };
+          if (leafA < 0) {
+            if (passable(x)) keep(x, flip);
+            return;
+          }
+          for (int i = 0; i < length; i++)
+            if (STEP1[leafA] >> x.p[i] & 1)
+              for (int j = 0; j < length; j++)
+                if (STEP1[leafB] >> x.p[j] & 1) {
+                  Path y = x;
+                  y.leaf[0] = leafA, y.at[0] = i, y.leaf[1] = leafB, y.at[1] = j;
+                  if (!passable(y)) continue;
+                  const float loss = pathLoss(y, few, 0, 4);
+                  least = min(least, loss);
+                  if (loss > least + 30) continue;
+                  keep(y, flip | (flip >> x.p[i] & 1) << leafA | (flip >> x.p[j] & 1) << leafB);
+                }
+          return;
         }
-        rest &= ~seen;
-        if (++parts > breaks - done + 1) return;
-      }
-      for (u64 t = STEP1[q] & open; t; t &= t - 1) {
-        const int n = __builtin_ctzll(t);
-        way[length] = n;
-        self(self, n, used | 1ULL << n, length + 1, done, done % 2 ? flip | 1ULL << n : flip);
-      }
-      if (done < breaks)
-        for (u64 t = linked[q] & open; t; t &= t - 1) {
+        const u64 open = todo & ~used;
+        int parts = 0;  // the open squares must hang together, up to the breaks that are still to come
+        for (u64 rest = open; rest;) {
+          u64 seen = rest & -rest;
+          for (u64 last = 0; last != seen;) {
+            last = seen;
+            for (u64 t = seen; t; t &= t - 1) seen |= STEP1[__builtin_ctzll(t)] & open;
+          }
+          rest &= ~seen;
+          if (++parts > breaks - done + 1) return;
+        }
+        for (u64 t = STEP1[q] & open; t; t &= t - 1) {
           const int n = __builtin_ctzll(t);
           way[length] = n;
-          self(self, n, used | 1ULL << n, length + 1, done + 1, done % 2 ? flip : flip | 1ULL << n);
+          self(self, n, used | 1ULL << n, length + 1, done, done % 2 ? flip | 1ULL << n : flip);
         }
+        if (done < breaks)
+          for (u64 t = linked[q] & open; t; t &= t - 1) {
+            const int n = __builtin_ctzll(t);
+            way[length] = n;
+            self(self, n, used | 1ULL << n, length + 1, done + 1, done % 2 ? flip : flip | 1ULL << n);
+          }
+      };
+      way[0] = last;
+      go(go, last, 1ULL << last, 1, 0, 0);
     };
-    way[0] = last;
-    go(go, last, 1ULL << last, 1, 0, 0);
+    cover(squares, -1, -1, longHops ? 400000000 : 100000000);
+    static constexpr int F8 = 61;
+    if (over && m == 30 && last != F8 && (squares >> F8 & 1))  // see leafPaths
+      for (u64 t = squares & ~(1ULL << F8 | 1ULL << last); t; t &= t - 1) {
+        const int s = __builtin_ctzll(t);
+        if (!breaks && ((s % 8 + s / 8) & 1) == ((F8 % 8 + F8 / 8) & 1)) continue;
+        cover(squares & ~(1ULL << F8 | 1ULL << s), F8, s, 3000000);
+      }
+    for (auto& [flip, list] : r.paths) choose(list, squares, breaks, over ? 4 : jumpType[last][63]);
     return r;
   }
   int add(const Broken& r) {  // returns how many families are new
@@ -199,6 +292,7 @@ struct Families {
       f.last = r.last;
       f.m = m;
       f.end = jumpType[r.last][63];
+      if (const Over* o = f.end ? nullptr : overOf(r.last)) f.end = 4, f.via = o->via;
       f.lastUp = m % 2 == 1;
       f.from = paths.size();
       for (int k = 0; k < 32; k++) {
@@ -209,18 +303,14 @@ struct Families {
       map<array<int8_t, 8>, int> known;
       for (auto& x : g.second) {
         const int number = paths.size() - f.from;
-        if (number >= 128) break;
-        // squares for every break: still in play, and in the group of the neighbour that a knight move leads to
-        vector<pair<int, bool>> way[4];
+        if (number >= 64 * Family::PASS_WORDS) break;
+        // hops for every break: over squares that are still in play, each in the group that the knight is in at that moment
+        vector<const Hop*> way[4];
         bool possible = true;
         for (int k = 0; k < r.breaks; k++) {
-          const int i = x.cut[k], b = x.p[i], c = x.p[i + 1];
-          u64 gone = f.squares | 1ULL | 1ULL << 63;
-          for (int j = 0; j <= i; j++) gone |= 1ULL << (63 - x.p[j]);
-          for (u64 t = passing(b, c) & ~gone; t; t &= t - 1) {
-            const int q = __builtin_ctzll(t);
-            way[k].push_back({q, (jumpType[q][b] == 3) == (i % 2 == 0)});  // the i-th square starts above if i is even
-          }
+          const int i = x.cut[k];
+          const u64 gone = goneAt(x, f.squares, i);
+          for (auto& h : hops(x.p[i], x.p[i + 1])) if (!(h.squares & gone) && (h.n == 1 || way[k].empty() || (way[k][0]->n == 3 && way[k].size() < 6))) way[k].push_back(&h);
           possible &= !way[k].empty();
         }
         if (!possible) continue;
@@ -228,9 +318,12 @@ struct Families {
         Family::Pass y;
         auto combine = [&](auto& self, int k) -> void {
           if (k < r.breaks) {
-            for (auto& w : way[k]) {
-              y.q[k] = w.first, y.up[k] = w.second;
+            for (auto* h : way[k]) {
+              if (y.count + h->n > 4) continue;
+              const bool above = x.cut[k] % 2 == 0;  // the i-th square of the path starts above if i is even
+              for (int j = 0; j < h->n; j++) y.q[y.count] = h->q[j], y.up[y.count++] = (j < h->step) == above;
               self(self, k + 1);
+              for (int j = 0; j < h->n; j++) y.q[--y.count] = -1, y.up[(int)y.count] = false;
             }
             return;
           }
@@ -253,6 +346,55 @@ struct Families {
       added++;
     }
     return added;
+  }
+  // Of all paths with the same flipped squares: those that lose least when the last square and any other square miss a visit (the climb and the exchange of the
+  // groups each take one), for every way to pass and every first square.
+  static void choose(vector<Path>& list, u64 squares, int breaks, int end) {
+    const size_t most = 64 * Family::PASS_WORDS;
+    if (list.size() <= most) return;
+    map<vector<u64>, vector<int>> byWay;
+    for (int i = 0; i < (int)list.size(); i++) {
+      vector<u64> k;
+      for (int j = 0; j < breaks; j++) k.push_back(passSquares(list[i], squares, list[i].cut[j]));
+      byWay[k].push_back(i);
+    }
+    vector<vector<int>> wanted;  // one row for every way to pass, most important paths first
+    const int last = end == 4 && (squares >> 61 & 1) ? 61 : list[0].p[list[0].m - 1];  // the climb has used f8
+    for (auto& [k, ids] : byWay) {
+      vector<int> row;
+      vector<char> taken(list.size(), 0);
+      auto best = [&](int missing, int perFirst, float within) {
+        int8_t n[64];
+        for (int q = 0; q < 64; q++) n[q] = squares >> q & 1 ? 3 : 0;
+        n[last]--;
+        if (missing >= 0) n[missing]--;
+        vector<pair<float, int>> r;
+        for (int i : ids) r.push_back({pathLoss(list[i], n, 0, end), i});
+        sort(r.begin(), r.end());
+        int count[64] = {};
+        for (auto& [loss, i] : r) {
+          if (loss > r[0].first + within) break;
+          if (count[list[i].p[0]]++ >= perFirst) continue;
+          if (!taken[i]) taken[i] = 1, row.push_back(i);
+        }
+      };
+      best(-1, 1, 60);
+      for (int round = 1; round <= 2; round++)
+        for (u64 t = squares; t; t &= t - 1) best(__builtin_ctzll(t), round, 15.f * round * round);
+      wanted.push_back(row);
+    }
+    vector<char> in(list.size(), 0);
+    vector<Path> some;
+    for (size_t at = 0; some.size() < most; at++) {
+      bool any = false;
+      for (auto& row : wanted)
+        if (at < row.size()) {
+          any = true;
+          if (some.size() < most && !in[row[at]]) in[row[at]] = 1, some.push_back(list[row[at]]);
+        }
+      if (!any) break;
+    }
+    list.swap(some);
   }
   // adds the families with breaks for sets of squares, given as (squares, last square, number of breaks)
   int addBreaks(const vector<tuple<u64, int, int>>& sets, int threads) {
@@ -287,6 +429,48 @@ struct Families {
     }
     return r;
   }
+  // A hop from b to c: over one square, or over three (one single step and three knight moves in any order). Both ways b and c have the same colour. Before the
+  // step the knight is in the group of b, after it in that of c.
+  struct Hop {
+    u64 squares;
+    int8_t n, q[3], step;  // the jump number `step` is the single step
+  };
+  static inline bool longHops = getenv("FAMILY_LONGHOPS") != nullptr;
+  static const vector<Hop>& hops(int b, int c) {
+    static const vector<vector<Hop>> all = [] {
+      vector<vector<Hop>> r(64 * 64);
+      for (int b = 1; b < 63; b++)
+        for (int c = 1; c < 63; c++) {
+          if (b == c || ((b % 8 + b / 8 + c % 8 + c / 8) & 1)) continue;
+          auto& list = r[b * 64 + c];
+          for (u64 t = passing(b, c) & ~ENDS; t; t &= t - 1) {
+            const int q = __builtin_ctzll(t);
+            list.push_back({1ULL << q, 1, {(int8_t)q, -1, -1}, (int8_t)(jumpType[b][q] == 1 ? 0 : 1)});
+          }
+          if (!longHops) continue;
+          const size_t first = list.size();
+          for (int s = 0; s < 4; s++)
+            for (u64 x = (s == 0 ? STEP1[b] : KNIGHT[b]) & ~ENDS & ~(1ULL << c); x; x &= x - 1) {
+              const int p = __builtin_ctzll(x);
+              for (u64 y = (s == 1 ? STEP1[p] : KNIGHT[p]) & ~ENDS & ~(1ULL << b | 1ULL << c | 1ULL << p); y; y &= y - 1) {
+                const int q = __builtin_ctzll(y);
+                for (u64 z = (s == 2 ? STEP1[q] : KNIGHT[q]) & (s == 3 ? STEP1[c] : KNIGHT[c]) & ~ENDS & ~(1ULL << b | 1ULL << c | 1ULL << p | 1ULL << q); z; z &= z - 1) {
+                  const int o = __builtin_ctzll(z);
+                  list.push_back({1ULL << p | 1ULL << q | 1ULL << o, 3, {(int8_t)p, (int8_t)q, (int8_t)o}, (int8_t)s});
+                }
+              }
+            }
+          sort(list.begin() + first, list.end(), [](const Hop& a, const Hop& b) { return a.squares * 0x9E3779B97F4A7C15ULL + a.step < b.squares * 0x9E3779B97F4A7C15ULL + b.step; });
+        }
+      return r;
+    }();
+    return all[b * 64 + c];
+  }
+  static bool canHop(const Path& x, u64 squares, int i) {  // at the break after square number i
+    const u64 gone = goneAt(x, squares, i);
+    for (auto& h : hops(x.p[i], x.p[i + 1])) if (!(h.squares & gone)) return true;
+    return false;
+  }
   // squares from which a single step leads to one of b and c and a knight move to the other
   static u64 passing(int b, int c) { return ((STEP1[b] & KNIGHT[c]) | (KNIGHT[b] & STEP1[c])) & ~(1ULL << 63); }
 
@@ -298,6 +482,11 @@ struct Families {
   static constexpr float IDEAL = 8730;
   static float pathLoss(const Path& x, const int8_t* n, u64 out, int end, float* lossR = nullptr,
                         float* lossC = nullptr) {
+    if (x.leaf[0] >= 0) {
+      float at[4];
+      suffixLoss(x, n, out, end, at);
+      return at[0];
+    }
     const float NO = -1e6;
     const int m = x.m;
     float f[33][3], b[33][3];  // best value before / after a square, by the use of the edge there (1, 3, 5)
@@ -362,12 +551,21 @@ struct Families {
     int8_t ix[64];
     memset(ix, -1, sizeof ix);
     b[m][0] = 0, b[m][1] = b[m][2] = NO;
+    const bool leaves = x.leaf[0] >= 0;
     for (int i = m - 1; i >= 0; i--) {
-      ix[x.p[i]] = i;
+      const int before = leaves ? x.leavesBefore(i) : 0;
+      ix[x.p[i]] = i + before;
       const int v = n[x.p[i]];
-      const float w = 126 - 2 * i, *a = b[i + 1];
+      const float w = 126 - 2 * (i + before), *a = b[i + 1];
       float* o = b[i];
-      if (v >= 3) o[0] = max(a[0] + w, max(a[1] + 2 * w, a[2] + 3 * w)), o[1] = max(a[0] + 2 * w, a[1] + 3 * w), o[2] = a[0] + 3 * w;
+      if (leaves && (x.at[0] == i || (x.leaf[1] >= 0 && x.at[1] == i))) {
+        o[0] = o[1] = o[2] = NO;
+        int best = 0;   // visits of the leaves together, at most two each
+        for (int k = 0; k < 2; k++) if (x.leaf[k] >= 0 && x.at[k] == i) ix[x.leaf[k]] = i + before + 1, best += min<int>(2, n[x.leaf[k]]);
+        for (int in = 0; in < 3; in++)
+          for (int go = 0; go < 3; go++)
+            for (int k = 0; k <= best && in + go + 1 + k <= v; k++) o[in] = max(o[in], a[go] + (in + go + 1 + k) * w + k * (w - 2));
+      } else if (v >= 3) o[0] = max(a[0] + w, max(a[1] + 2 * w, a[2] + 3 * w)), o[1] = max(a[0] + 2 * w, a[1] + 3 * w), o[2] = a[0] + 3 * w;
       else if (v == 2) o[0] = max(a[0] + w, a[1] + 2 * w), o[1] = a[0] + 2 * w, o[2] = NO;
       else o[0] = v == 1 ? a[0] + w : NO, o[1] = o[2] = NO;
       if (i > 0 && x.isCut(i - 1)) o[1] = o[2] = NO;
@@ -380,7 +578,37 @@ struct Families {
   }
 
   // how often each edge of the path is used in the best dance (1, 3 or 5); false if a square has no visit left. The dance begins on square number `start`.
-  static bool pattern(const Path& x, const int8_t* n, int* edge, int start = 0) {
+  // spurs[k]: visits of leaf k.
+  static bool pattern(const Path& x, const int8_t* n, int* edge, int start = 0, int* spurs = nullptr) {
+    if (x.leaf[0] >= 0) {
+      float f[33][3];
+      int8_t from[33][3], used[33][3] = {};
+      fill(f[start], f[start] + 3, -1e6f), f[start][0] = 0;
+      for (int i = start; i < x.m; i++) {
+        const int before = x.leavesBefore(i), v = n[x.p[i]];
+        if (v <= 0) return false;
+        const float w = 126 - 2 * (i + before);
+        int most = 0;
+        for (int k = 0; k < 2; k++) if (x.leaf[k] >= 0 && x.at[k] == i) most += min<int>(2, n[x.leaf[k]]);
+        for (int o = 0; o < 3; o++) {
+          f[i + 1][o] = -1e6, from[i + 1][o] = 0;
+          for (int a = 0; a < 3; a++)
+            for (int k = 0; k <= most && a + o + 1 + k <= v; k++)
+              if (const float y = f[i][a] + (a + o + 1 + k) * w + k * (w - 2); y > f[i + 1][o]) f[i + 1][o] = y, from[i + 1][o] = a, used[i + 1][o] = k;
+        }
+        if (x.isCut(i)) f[i + 1][1] = f[i + 1][2] = -1e6;
+      }
+      if (f[x.m][0] < 0) return false;
+      spurs[0] = spurs[1] = 0;
+      for (int i = x.m, o = 0; i > start; i--) {
+        if (i < x.m) edge[i - 1] = 2 * o + 1;
+        int k = used[i][o];
+        for (int j = 0; j < 2 && k; j++) if (x.leaf[j] >= 0 && x.at[j] == i - 1) spurs[j] = min(k, min<int>(2, n[x.leaf[j]])), k -= spurs[j];
+        o = from[i][o];
+      }
+      return true;
+    }
+    if (spurs) spurs[0] = spurs[1] = 0;
     float f[33][3];
     int8_t from[33][3];
     const int m = x.m;
@@ -408,6 +636,66 @@ struct Families {
       o = from[i][o];
     }
     return true;
+  }
+
+  // Paths through 28 of 30 squares that end at `last`, with f8 (which the climb has used once) and one more square as leaves: for each such square the best
+  // ones with different first squares.
+  static void leafPaths(u64 squares, int last, vector<Path>& to) {
+    static constexpr int F8 = 61;
+    if (last == F8 || !(squares >> F8 & 1)) return;
+    int8_t n[64];
+    for (u64 t = squares & ~(1ULL << F8 | 1ULL << last); t; t &= t - 1) {
+      const int s = __builtin_ctzll(t);
+      if (((s % 8 + s / 8) & 1) == ((F8 % 8 + F8 / 8) & 1)) continue;  // then the two colours would have different numbers of waits
+      const u64 rest = squares & ~(1ULL << F8 | 1ULL << s);
+      vector<pair<float, Path>> found;
+      int way[32];
+      long nodes = 0;
+      for (int q = 0; q < 64; q++) n[q] = squares >> q & 1 ? 3 : 0;
+      n[F8]--, n[s]--;
+      auto go = [&](auto& self, int q, u64 used, int length) -> void {
+        if (++nodes > 60000) return;
+        if (used == rest) {
+          Path x;
+          x.m = length;
+          for (int i = 0; i < length; i++) x.p[i] = way[length - 1 - i];
+          for (int i = 0; i < length; i++)
+            if (STEP1[F8] >> x.p[i] & 1)
+              for (int j = 0; j < length; j++)
+                if (STEP1[s] >> x.p[j] & 1) {
+                  Path y = x;
+                  y.leaf[0] = F8, y.at[0] = i, y.leaf[1] = s, y.at[1] = j;
+                  const float loss = pathLoss(y, n, 0, 4);
+                  if (loss < 1e5) found.push_back({loss, y});
+                }
+          return;
+        }
+        const u64 open = rest & ~used;
+        u64 seen = STEP1[q] & open;
+        for (u64 before = 0; before != seen;) {
+          before = seen;
+          for (u64 t = seen; t; t &= t - 1) seen |= STEP1[__builtin_ctzll(t)] & open;
+        }
+        if (seen != open) return;
+        int ends = 0;
+        for (u64 t = open; t; t &= t - 1) ends += PC(STEP1[__builtin_ctzll(t)] & (open | 1ULL << q)) < 2;
+        if (ends > 1) return;
+        for (u64 t = STEP1[q] & open; t; t &= t - 1) {
+          const int k = __builtin_ctzll(t);
+          way[length] = k;
+          self(self, k, used | 1ULL << k, length + 1);
+        }
+      };
+      way[0] = last;
+      go(go, last, 1ULL << last, 1);
+      sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.first < b.first; });
+      int count[64] = {}, kept = 0;
+      for (auto& [loss, y] : found) {
+        if (loss > found[0].first + 30 || kept >= 14) break;
+        if (count[y.p[0]]++ >= 1) continue;
+        to.push_back(y), kept++;
+      }
+    }
   }
 
   // board colour of the dance squares that start the dance in the lower group

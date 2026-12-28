@@ -11,6 +11,7 @@ typedef uint32_t u32;
 typedef uint8_t u8;
 typedef int8_t i8;
 typedef int16_t i16;
+typedef uint16_t u16;
 #define PC(x) __builtin_popcountll(x)
 
 // starting heights, rank 8 first
@@ -39,6 +40,34 @@ struct alignas(64) Pos {
 };
 
 static inline u64 bit(int q) { return 1ULL << q; }
+#ifdef ANYWHERE
+// An easier game, to see what the board itself costs (build with -DANYWHERE): every square is one jump away if it is at most 2 levels higher or lower.
+// Squares are interchangeable then, only a1 and h8 are not. So the other 31 pairs of opposite squares are kept sorted by height and visits.
+static inline u32 codeOf(int h, int v) { return (u32)(h + 128) * 4 + v; }
+static inline void inOrder(Pos& s) {
+  u64 k[31];
+  for (int i = 1; i < 32; i++) {
+    const int j = 63 - i;
+    const u32 a = codeOf(s.h[i], (s.v0 >> i & 1) + 2 * (s.v1 >> i & 1)) * 4 + 2 * (s.p == i) + (s.open >> i & 1), b = codeOf(s.h[j], (s.v0 >> j & 1) + 2 * (s.v1 >> j & 1)) * 4 + 2 * (s.p == j) + (s.open >> j & 1);
+    const u32 lo = min(a, b), hi = max(a, b);
+    k[i - 1] = (u64)(lo >> 2) << 40 | (u64)(hi >> 2) << 20 | ((lo | hi) & 2) << 2 | (lo & 3) << 6 | (hi & 3) << 4 | (lo & 1) << 1 | (hi & 1);
+  }
+  sort(k, k + 31);
+  const u64 ends = bit(0) | bit(63);
+  u64 v0 = s.v0 & ends, v1 = s.v1 & ends, open = s.open & ends;
+  int p = s.p == 0 || s.p == 63 ? s.p : -1;
+  for (int i = 1; i < 32; i++) {
+    const u32 a = k[i - 1] >> 40 & 0xFFFFF, b = k[i - 1] >> 20 & 0xFFFFF;
+    const int j = 63 - i;
+    s.h[i] = (int)(a >> 2) - 128, s.h[j] = (int)(b >> 2) - 128;
+    v0 |= (u64)(a & 1) << i | (u64)(b & 1) << j, v1 |= (u64)(a >> 1 & 1) << i | (u64)(b >> 1 & 1) << j;
+    if (k[i - 1] >> 7 & 1) p = i;
+    if (k[i - 1] >> 5 & 1) p = j;
+    open |= (u64)(k[i - 1] >> 1 & 1) << i | (u64)(k[i - 1] & 1) << j;
+  }
+  s.v0 = v0, s.v1 = v1, s.open = open, s.p = p;
+}
+#endif
 static inline __m512i heights(const Pos& s) { return _mm512_load_si512(s.h); }
 static inline u64 level0(const Pos& s) { return _cvtmask64_u64(_mm512_cmpeq_epi8_mask(heights(s), _mm512_setzero_si512())); }
 // the points that sink with the knight: all level with it, but not the opposite one
@@ -69,6 +98,9 @@ static inline int heightAfter(const Pos& s, u64 m, int d, int q) { return s.h[q]
 
 // is the jump p -> q legal after a wait of d levels?
 static inline bool legal(const Pos& s, u64 m, int d, int q) {
+#ifdef ANYWHERE
+  return d >= 0 && q != s.p && ((s.v0 | s.v1) >> q & 1) && abs(heightAfter(s, m, d, q) + d) <= 2 && q != 63 - s.p;
+#endif
   const int t = TYPE[s.p][q];
   if (!t || d < 0 || !((s.v0 | s.v1) >> q & 1)) return false;
   return abs(heightAfter(s, m, d, q) + d) == 3 - t;
@@ -85,14 +117,25 @@ static inline void play(const Pos& s, u64 m, int d, int q, Pos& o) {
   o.T = s.T + PC(m) * d;
   o.p = q, o.n = s.n + 1, o.extra = s.extra;
   o.down = s.down + (m >> 63 & 1 ? d : s.p == 0 && s.h[63] ? -d : 0);
+#ifdef ANYWHERE
+  inOrder(o);
+#endif
 }
 
+// For experiments ("what would visits be worth later on?") the game may begin in the middle: KM5_START names a file with a tour, the number of jumps to play,
+// and visits to change, like h5=3 g4=2. All lines then begin there.
+static bool otherStart = false;
+static Pos theStart;
 static inline Pos startPos() {
+  if (otherStart) return theStart;
   Pos s;
   memset(&s, 0, sizeof s);
   for (int r = 0; r < 8; r++)
     for (int c = 0; c < 8; c++) s.h[r * 8 + c] = RAW[7 - r][c];   // a1 has height 0
   s.v0 = s.v1 = ~0ULL;
+#ifdef ANYWHERE
+  inOrder(s);
+#endif
   return s;
 }
 
@@ -116,12 +159,32 @@ static inline int lowest(const Pos& s, u64 mask) {
 // All legal moves of a position. free: longest wait before a jump inside the group (a later jump has to fix it, so some
 // other point must stay in reach).
 struct Options {
-  Move m[400];
+#ifdef ANYWHERE
+  static const int MOST = 1600;
+#else
+  static const int MOST = 400;
+#endif
+  Move m[MOST];
   int n = 0;
 };
 static inline void options(const Pos& s, u64 m, int free, Options& o) {
   o.n = 0;
   const u64 left = s.v0 | s.v1;
+#ifdef ANYWHERE
+  const int own = min<int>(s.p, 63 - s.p), top = min(free, 2 - lowest(s, left & ~m));
+  for (int i = 0; i < 32; i++) {
+    const int j = 63 - i;
+    const auto like = [&](int a, int b) { return s.h[a] == s.h[b] && !(((s.v0 >> a ^ s.v0 >> b) | (s.v1 >> a ^ s.v1 >> b) | (s.open >> a ^ s.open >> b)) & 1); };
+    if (i == own || (i > 1 && i - 1 != own && like(i, i - 1) && like(j, j + 1))) continue;   // the same as the pair before
+    for (int k = 0; k < 2; k++) {
+      const int q = k ? j : i, x = -s.h[q];
+      if (!(left >> q & 1) || (k && i && like(i, j))) continue;
+      if (m >> q & 1) for (int d = 0; d <= max(0, top); d++) o.m[o.n++] = {(i8)d, (u8)q};
+      else for (int d = max(0, x - 2); d <= x + 2; d++) o.m[o.n++] = {(i8)d, (u8)q};
+    }
+  }
+  return;
+#endif
   for (u64 t = STEP1[s.p] & left & ~m; t; t &= t - 1) {
     const int q = __builtin_ctzll(t), x = -s.h[q];
     if (x >= 2) o.m[o.n++] = {(i8)(x - 2), (u8)q};
@@ -200,6 +263,24 @@ static inline vector<Line> readTours(const string& fn, size_t most = SIZE_MAX) {
   return r;
 }
 
+static inline void readStart() {
+  const char* fn = getenv("KM5_START");
+  if (!fn || !*fn) return;
+  ifstream f(fn);
+  string t, x;
+  while (getline(f, t) && (t.empty() || t[0] == '#')) {}
+  Line l;
+  vector<Pos> s;
+  int cut = 0;
+  if (!parse(t, l) || !(f >> cut) || !replay(l.m, s) || cut >= (int)s.size()) { cerr << "KM5_START: cannot use " << fn << "\n"; exit(1); }
+  theStart = s[cut];
+  while (f >> x) {
+    const int q = (x[1] - '1') * 8 + x[0] - 'a', v = x[3] - '0';
+    theStart.v0 = (theStart.v0 & ~bit(q)) | (u64)(v & 1) << q, theStart.v1 = (theStart.v1 & ~bit(q)) | (u64)(v >> 1) << q;
+  }
+  otherStart = true;
+}
+
 static inline void initRules() {
   for (int p = 0; p < 64; p++)
     for (int q = 0; q < 64; q++) {
@@ -211,6 +292,7 @@ static inline void initRules() {
       if (t == 2) STEP2[p] |= bit(q);
       if (t == 3) KNIGHT[p] |= bit(q);
     }
+  readStart();
 }
 static inline u64 rng(u64& s) { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s; }
 static inline double uniform(u64& s) { return (rng(s) >> 11) * 0x1p-53; }

@@ -103,6 +103,7 @@ struct Search {
   vector<string> avoidClimbs;  // parts of climbs (waits as in archive.txt) that the pools do not take
   int breaks = 8;              // for so many sets of dance squares, paths with breaks are allowed too
   int maxBreaks = 2;
+  int neighbours = 2;  // one break also for sets that differ from the best ones in up to so many pairs
   bool onlyBreaks = false;  // the archive keeps only lines whose dance has a break
   string only;              // the same for a list of families, for example 3f3f0f0f0f0f0300/4040000:f8,...
   unordered_set<int> onlyFamilies;
@@ -114,6 +115,7 @@ struct Search {
   int openMost = 3;      // longest wait of the merge before a jump inside the sinking group
   string just;           // nothing but these sets of dance squares, for example 7f3f3f070f030300:g8,...
   int leastSquares = 0, mostSquares = 31;  // families with fewer or more dance squares are left out too
+  bool noPlain = false;  // only dances with breaks, in all pools
   string freePair;       // squares, for example d4,d5: only families whose dance uses neither one of them nor its opposite; d4+b1: neither pair
   vector<char> banned;  // by family
   bool isBanned(int family) const { return !banned.empty() && family < (int)banned.size() && banned[family]; }
@@ -557,7 +559,7 @@ struct Search {
       auto used = [&](int k) { return ((h >> k | h >> (63 - k)) & 1) && k != last && 63 - k != last; };
       for (int k = 1; k < 32; k++)
         for (int l = k; l < 32; l++) {
-          if (!used(k) || !used(l)) continue;
+          if (!used(k) || !used(l) || neighbours < 1 + (l > k)) continue;
           const u64 g = h ^ (1ULL << k | 1ULL << (63 - k)) ^ (l > k ? 1ULL << l | 1ULL << (63 - l) : 0);
           if (known.insert({g, last}).second) sets.push_back({g, last, 1});
         }
@@ -1406,11 +1408,12 @@ struct Search {
       if (family < 0) say("unknown family " + x);
       if (family >= 0) onlyFamilies.insert(family);
     }
-    if (!without.empty() || leastSquares || mostSquares < 31 || !freePair.empty() || !just.empty()) {
+    if (!without.empty() || leastSquares || mostSquares < 31 || !freePair.empty() || !just.empty() || noPlain) {
       stringstream sets(without);
       banned.assign(F.list.size(), 0);
       int n = 0;
       for (size_t k = 0; k < F.list.size(); k++) if (F.list[k].m < leastSquares) n++, banned[k] = 1;
+      if (noPlain) for (size_t k = 0; k < F.list.size(); k++) if (!F.list[k].breaks && !banned[k]) n++, banned[k] = 1;
       for (size_t k = 0; k < F.list.size(); k++) if (F.list[k].m > mostSquares && !banned[k]) n++, banned[k] = 1;
       if (!just.empty()) {  // sets of squares with the last square, all breaks allowed
         set<pair<u64, int>> keep;
@@ -1528,6 +1531,10 @@ int main(int argc, char** argv) {
       s->maxBreaks = stoi(v);
     else if (a == "--only-breaks")
       s->onlyBreaks = stoi(v);
+    else if (a == "--neighbours")
+      s->neighbours = stoi(v);
+    else if (a == "--no-plain")
+      s->noPlain = stoi(v);
     else if (a == "--only")
       s->only = v;
     else if (a == "--avoid-like") {

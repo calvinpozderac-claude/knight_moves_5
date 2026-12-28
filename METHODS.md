@@ -16,7 +16,7 @@ rule in force at the time: strict tours up to 9,390, the rule **gt** since then 
 | Beam search with a learned value (`src/vbeam.cpp`) | an analytic estimate of the dance | 10,011 | replaced |
 | Exact search for the merge and the dance, evolution of gathering paths (`src/mitm2.cpp`, `tools/gwin_loop.py`) | gathering, then two groups, then a dance over one square of each pair | 10,096 | replaced |
 | **Boards and walks** (`aimlns/`, begun by the cloud session): a learned beam up to the moment when all points stand on two levels, then a fast solver for the walk and tables for the dance | all points on two levels by about jump 55; the dance is a path of single steps with at most a few breaks | 10,283, later 10,372 | done: every variant ends at 10,372 or below |
-| **Plans** (`aimlns/plans/`, cloud session, 2026-12-27): one integer program for a whole plan of waits, branch and price over all plans that lead to a board | the same, and one exchange of the groups | 10,367 | running here on all known boards |
+| **Plans** (`aimlns/plans/`, cloud session, 2026-12-27): one integer program for a whole plan of waits, branch and price over all plans that lead to a board | the same, and one exchange of the groups | 10,367 | done for all known boards: nothing longer than the record |
 | **General search** (`general/`, 2026-12-27) | **only the rules** (see below) | **10,373** | running |
 
 What carried over from one method to the next:
@@ -56,15 +56,37 @@ What it does:
 What it still leaves out, and why that should not matter: waits are whole numbers of levels (after a fraction of a level the group can only jump inside itself
 until other fractions add up to a whole one, and the opposite points of these waits are lost), and a wait before a jump inside the group is at most 12 levels.
 
+## What was tested around 10,373 (evening of 2026-12-27)
+
+The question was whether 10,373 can be beaten by something that all programs leave out. Every idea got its own test.
+
+| Test | Result |
+|---|---|
+| An easier game in which every square is one jump away (`evolve` built with `-DANYWHERE`) | It repairs every long wait at once: wait 4 levels, step up, step up to the opposite point, wait 2. Three jumps for 130 minutes and no point lost. On the real board only d4/e5 and d5/e4 are close enough for that. |
+| More visits late in the tour (`KM5_START`: the search begins in the middle, with visits given back) | From jump 120 on, three more visits on all 24 squares outside the dance bring 18 minutes, from jump 99 on about 125. So these visits are used where they are worth most: before the dance. |
+| A climb that comes later (`--below 8 --until 28`) | 10,115 |
+| All walks close to the best one of 6,232 known boards, each with the best dance by the real rules (`aimlns/lab/kbest.cpp`) | 10,373 |
+| Dances with hops, now counted fairly (see below) | 10,372, with the best choice of the dance 10,373 |
+| A last wait of 4 levels, then over g8 to h8 | 10,318, from 10,301 |
+| Hops over three squares | 10,289 for the dance of the 10,283 tour, 10,372 for the record's |
+| Dances in any order, with free hops (`lab/freedance.cpp`, a bound) | no known board above the record's |
+| Exact search over all merges (`plans/merges.py`) | 1,220 boards found, the 98 most promising ones bounded, 37 tree searches on the 28 that could still have a longer tour: 36 finished without one, one ran out of time after four hours and is running again. |
+
+**Hops.** Between two dance squares of the same colour the knight can pass over a square that the dance leaves out. The boards program has known this since the
+cloud session, but it kept only the first 2 to 12 paths of its enumeration for every pattern of flipped squares, and those had their hops late in the dance, when
+no square is left to pass over. It also had no such dances at all in searches that began from nothing. Both are repaired (`families.h`). The record's own dance
+was one of those it had never seen.
+
+**How the tricks were found:** `lab/tricks.cpp` takes tours of the general search and asks the boards program for its best tour from the same board with the same
+dance squares. Where the general search is ahead, it does something that the model does not know.
+
 ## What comes next
 
-1. **A campaign over kinds of tours** (`general/campaign.sh`, running): 44 kinds are known, by the squares they dance on. Each of the best 30 gets a run of its own
-   with a fresh network, so that no kind is pulled towards the record's kind. The first one had already risen from 10,301 to 10,318 on the side.
-2. **General search from nothing** (running), then several independent runs crossed with each other.
-3. **Exact search over all merges** for every known board (`aimlns/plans/merges.py`, running). Eight searches on six boards are finished so far, five of
-   them for the next step of 65 minutes: no tour longer than the record in that model.
-4. **All of them together**: one long run that begins with the best tours of every kind, islands with handicaps.
-5. **Half levels** in the general search, to test the one thing it still leaves out.
+1. **Exact search on dances with hops** (running): the 38 best boards, each with up to 24 patterns of flipped squares, 560 programs.
+2. **The one board whose exact search ran out of time** (running): its bound is 10,434.
+3. **One general search with the best tours of all 89 kinds of dances** (running), with random likes for kinds of moves (`--style`) and places in the beam for plans that pay later
+   (`--strata`).
+4. **Half levels** in the general search, to test the one thing it still leaves out.
 
 What did not help so far: finishing 138,000 known openings again with the general search (none above 10,373); beams ten times wider with the same network;
 searching from any jump after the 52nd of the record.

@@ -310,7 +310,7 @@ int main(int argc, char** argv) {
         }
         const auto& fam = F.list[family];
         const Families::Family::Pass* way = nullptr;
-        if (fam.breaks && !waysToPass(z, visits, s.offset, 0, fam, &way, 1)) continue;
+        if (fam.breaks && !waysToPass(F, z, visits, s.offset, 0, 0, fam, &way, 1)) continue;
         if (!w->setup(F, family, z, s.offset, 0, s.pos, visits, gone, 900, way)) continue;
         double v = w->run(wide, 1, e);
         vector<Walk2::Pos> path;

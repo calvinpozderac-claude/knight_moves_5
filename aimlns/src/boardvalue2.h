@@ -41,7 +41,7 @@ static float predict2(Walk2& w, const Families& F, const State& s, const Board& 
     if (run(nullptr) < -1e8) return -1e9;
   } else {
     const Families::Family::Pass* way[4];
-    const int n = waysToPass(s.z, b.visits, b.up, b.low, f, way, width < 60 ? 1 : 3);
+    const int n = waysToPass(F, s.z, b.visits, b.up, b.low, b.out, f, way, width < 60 ? 1 : 3);
     int at = 0;
     double best = -1e9;
     for (int i = 0; i < n; i++) { const double v = run(way[i]); if (v > best) best = v, at = i; }

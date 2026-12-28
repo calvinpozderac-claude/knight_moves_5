@@ -53,6 +53,9 @@ struct Walk2 {
   struct Path { int8_t n, q[5]; float cost; };
 
   double best;   // minutes of the walk minus the losses of the dance, or -1e9
+  struct End { double value; int level, index, act; };
+  vector<End>* allEnds = nullptr;  // if set, it gets every complete walk that is not more than `within` minutes below the best so far
+  float within = 20;
   bool playable = false;  // false: `best` leaves dance squares in the wrong group (WRONG minutes off for each), so it only says how good the board may be
   int first;     // square of the first sit, set by steps()
   float loss;    // smallest loss of a dance if the walk cost no dance visit
@@ -89,19 +92,22 @@ struct Walk2 {
       }
       if (z[i] <= low) s0.y |= 1ULL << i;
       if (offset0 == 2 && z[i] == low + 1) between |= 1ULL << i;
-      const int v = max(0, min(3, vis[i] - (keep ? (int)count(keep->q, keep->q + 4, i) : 0)));
+      if (i == fam->via && vis[i] < 1) return false;  // the last step of the tour needs it
+      const int v = max(0, min(3, vis[i] - (keep ? (int)count(keep->q, keep->q + 4, i) : 0) - (i == fam->via)));
       if (v & 1) s0.v0 |= 1ULL << i;
       if (v & 2) s0.v1 |= 1ULL << i;
     }
     out0 = out;
+    const int low1 = Families::lowerColour(*fam);
+    topNow = 0;
+    if (fam->free) for (int O = 1; O < 63; O++) if ((H >> O & 1) && (((O % 8 + O / 8) & 1) != low1) != (fam->flip >> O & 1)) topNow |= 1ULL << (63 - O);
     const Losses& L = losses(s0.v0, s0.v1, 0);
     loss = L.loss;
     if (loss > maxLoss) return false;
-    const int low1 = Families::lowerColour(*fam);
     limited = top = 0;  // bit P: the opposite of P must end in a certain group / in the upper one
     for (int O = 1; O < 64; O++) {
       if (!(play >> O & 1)) continue;
-      const int want = O == 63 ? (fam->end == 3 ? -1 : !fam->lastUp) : H >> O & 1 ? (((O % 8 + O / 8) & 1) != low1) != (fam->flip >> O & 1) : -1;
+      const int want = O == 63 ? (fam->end == 3 ? -1 : !fam->lastUp) : H >> O & 1 ? (((O % 8 + O / 8) & 1) != low1) != (fam->flip >> O & 1) : O == fam->via ? (int)fam->lastUp : -1;
       if (want >= 0) limited |= 1ULL << (63 - O);
       if (want == 1) top |= 1ULL << (63 - O);
     }
@@ -109,7 +115,8 @@ struct Walk2 {
     enter = play & (s0.v0 | s0.v1) & ~H & ~(1ULL << 63);
     lone = rev64(~play);
     starts = 0, pairCount = 0;
-    {
+    if (fam->free) starts = H & rev64(top) & play;
+    else {
       int8_t n[64];
       for (int i = 0; i < 64; i++) n[i] = play >> i & 1 ? (int)(s0.v0 >> i & 1) + 2 * (int)(s0.v1 >> i & 1) : 0;
       u64 known[64] = {};
@@ -196,6 +203,7 @@ struct Walk2 {
     h ^= (a * 0x9E3779B97F4A7C15ULL ^ b) * 0xA0761D6478BD642FULL;
     return h ^ h >> 31;
   }
+  void choose(const End& e) { bestLevel = e.level, bestIndex = e.index, bestAct = e.act; }  // for steps()
   // the best walk as (levels to wait, next square); the last square is the first one of the dance
   vector<pair<int, int>> steps() {
     vector<Act> list{acts[bestAct]};
@@ -236,6 +244,17 @@ struct Walk2 {
     if (it != cache.end()) return it->second;
     Losses& c = cache[key];
     fill(c.cost0, c.cost0 + 64, 1e9f);
+    if (fam->free) {  // the waits alternate between the groups, and squares with visits missing come last
+      const u64 above = H & rev64(topNow);
+      const int up = PC(a & above) + 2 * PC(b & above), low = PC(a & ~above) + 2 * PC(b & ~above), waits = fam->lastUp ? min(2 * up - 1, 2 * low + 1) : 2 * min(up, low);
+      float gain = 0;
+      for (int k = 0; k < waits; k++) gain += 126 - 2 * (k / 3);
+      float extra = Families::endLoss(fam->end);
+      for (u64 t = (out0 | lost) & ~1ULL; t; t &= t - 1) extra += 60;
+      c.loss = Families::IDEAL + extra - gain;
+      for (u64 t = above & (a | b); t; t &= t - 1) c.cost0[__builtin_ctzll(t)] = c.loss;
+      return c;
+    }
     int8_t n[64];
     for (int i = 0; i < 64; i++) n[i] = (a >> i & 1) + 2 * (b >> i & 1);
     const u64 out = out0 | lost;
@@ -250,6 +269,7 @@ struct Walk2 {
     c.loss = *min_element(c.cost0, c.cost0 + 64);
     return c;
   }
+  void forget() { cacheOf = nullptr; }  // before the paths of a family change
   float lossWithout(const Pos& s, int m) {  // one visit less on dance square m
     if (!((s.v0 | s.v1) >> m & 1)) return 1e9;
     u64 a = s.v0, b = s.v1;
@@ -264,7 +284,7 @@ struct Walk2 {
   const Families* all = nullptr;
   const Families::Family::Pass* pass = nullptr;
   u64 above = 0;
-  u64 H, play, between, enter, lone, limited, top, starts, out0 = 0;
+  u64 H, play, between, enter, lone, limited, top, starts, out0 = 0, topNow = 0;
   int8_t pairs[32][2];  // first squares of good paths, for pieces of the dance
   int pairCount = 0;
   int p0, offset0, start;
@@ -491,7 +511,8 @@ struct Walk2 {
       const int at = __builtin_ctzll(t);
       const float base = s.value - WRONG * PC(miss) + (d == 2 ? PC(up) - 1 : 0);  // at offset 2 the first wait has a level more
       const bool wrongOnes = miss != 0;
-      if (base <= (wrongOnes ? faulty : best) || (wrongOnes && best > -1e8)) break;
+      const float slack = allEnds && !wrongOnes ? within : 0;
+      if (base <= (wrongOnes ? faulty : best) - slack || (wrongOnes && best > -1e8)) break;
       const Losses& L = losses(s.v0, s.v1, s.lost);
       for (u64 k = starts & up & (up >> at & 1 ? KNIGHT[at] : d == 1 ? STEP2[at] : STEP1[at]); k; k &= k - 1) {
         const int f = __builtin_ctzll(k);
@@ -501,8 +522,9 @@ struct Walk2 {
           if (x <= faulty) continue;
           faulty = x, faultyLevel = level, faultyIndex = index, faultyAct = acts.size();
         } else {
-          if (x <= best) continue;
-          best = x, bestLevel = level, bestIndex = index, bestAct = acts.size();
+          if (x <= best - slack) continue;
+          if (allEnds) allEnds->push_back({x, level, index, (int)acts.size()});
+          if (x > best) best = x, bestLevel = level, bestIndex = index, bestAct = acts.size();
         }
         acts.push_back(act(ways[at].p[0], END, f, 0, 0));
       }
