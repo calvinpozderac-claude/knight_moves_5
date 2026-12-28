@@ -185,6 +185,7 @@ struct Search {
     cout << t << s << endl;
     logFile << t << s << endl;
   }
+  float bestBought = 0;  // see play()
   static u64 prefixHash(const vector<Move>& m, int n) {
     u64 h = 1469598103934665603ULL;
     for (int i = 0; i < min<int>(n, m.size()); i++) h = (h ^ (m[i].w * 64 + m[i].q)) * 1099511628211ULL;
@@ -224,6 +225,25 @@ struct Search {
   // plays the walk that w holds; the value of the line becomes the true length of the tour
   void play(AnyWalk& w, const State& s, Line& x, const string& origin = "") {
     vector<Move> m = x.moves;
+#ifdef GENERAL
+    if (Walk2::gift > 0) {  // the walk may use visits that are not there: exact minutes with these visits, less what they cost
+      int bought = 0;
+      const float worth = playBought(w, F, s, x.family, m, 16, bought);
+      if (worth <= 0) { x.value = min(x.value, 9900.f) - 40; return; }
+      const int T = worth + Walk2::gift * bought + .5f;
+      if (bought) {
+        x.value = T - Walk2::gift * bought, x.played = true;
+        lock_guard<mutex> g(mu);
+        if (x.value > bestBought) {
+          bestBought = x.value;
+          writeTour(out + "/bought.txt", m, to_string(T) + " minutes with " + to_string(bought) + " visits too many: not a legal tour");
+          say("bought: " + to_string(T) + " minutes with " + to_string(bought) + " visits too many" + (origin.empty() ? "" : " from " + origin));
+        }
+        return;
+      }
+      m = x.moves;  // nothing bought: a tour like any other
+    }
+#endif
     int T = playExact(w, F, s, x.family, m);
     State end;
     if (T > 0 && !(replay(m, end) && end.pos == 63 && end.T == T)) {
@@ -805,7 +825,10 @@ struct Search {
 #ifdef GENERAL
     walk->second = secondWalk ? &walkNet2b : nullptr;
 #endif
-    const int w1 = learned ? 25 : 100, w2 = learned ? 70 : 500, w3 = learned ? 300 : 1500;
+    // widths of the walk searches; BOARD_WIDTHS=40,200,1500 in the environment for other ones
+    static const vector<int> widths = [] { vector<int> r; stringstream ss(getenv("BOARD_WIDTHS") ? getenv("BOARD_WIDTHS") : ""); for (string x; getline(ss, x, ',');) r.push_back(stoi(x)); return r; }();
+    const bool given = widths.size() == 3;
+    const int w1 = given ? widths[0] : learned ? 25 : 100, w2 = given ? widths[1] : learned ? 70 : 500, w3 = given ? widths[2] : learned ? 300 : 1500;
     auto neighbour = [&](int family) {  // a family with nearly the same dance squares
       const auto& f = F.list[family];
       vector<int> id;

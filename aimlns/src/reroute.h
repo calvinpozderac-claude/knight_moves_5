@@ -118,7 +118,12 @@ struct Reroute {
       }
       if (!ok) continue;
       vector<Move> all = m;
+#ifdef GENERAL
+      int bought;
+      const float T = playBought(w, F, ends[x.second].s, family, all, 32, bought);
+#else
       const int T = playExact(w, F, ends[x.second].s, family, all, 32);
+#endif
       if (T > value) value = T, moves = m, tour = all;
     }
   }

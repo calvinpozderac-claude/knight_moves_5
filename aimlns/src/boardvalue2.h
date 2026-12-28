@@ -5,8 +5,8 @@
 
 static float DANCE2 = 8620;  // like DANCE in boardvalue.h
 // exchanges a family needs on this board: 1 if odd, 0 if even, 2 if both will do. At the start of the dance h8 must stand in the group that the last
-// dance square does not stand in.
-static inline int parityOf(const Board& b, const Families::Family& f) { return f.end == 3 ? 2 : b.h8low == !f.lastUp; }
+// dance square does not stand in. A wait on a1 moves h8 to the other group, so with a visit left there both will do (until 2026-12-27 that was forgotten).
+static inline int parityOf(const Board& b, const Families::Family& f) { return f.end == 3 || b.visits[0] > 0 ? 2 : b.h8low == !f.lastUp; }
 // Predicted minutes of the whole tour with exactly `exchanges` exchanges, or -1e9.
 // `set`: points that stand together 1 or 2 levels above the upper group and are still to be gathered (setAbove), or 0 to count them as lost.
 static inline u64 setAbove(const State& s, const Board& b) {
@@ -75,6 +75,7 @@ struct WalkAny {
   int first = -1;
   float bonus = 0;  // see --relax in boards.cpp
   vector<pair<int, int>> steps() { auto r = part[at].steps(); first = part[at].first; return r; }
+  int gifts() const { return part[at].gifts; }  // visits bought by the best walk, see walk2.h
 };
 static float predict(WalkAny& w, const Families& F, const State& s, const Board& b, int family, int width) {
   const int par = parityOf(b, F.list[family]);
@@ -103,6 +104,24 @@ static float predict(WalkAny& w, const Families& F, const State& s, const Board&
     if (v > top) top = v, w.at = now, w.exchanges = e, w.best = x.best, now = 1 - now;
   }
   return top;
+}
+// playExact for walks that may have bought visits (walk2.h, `gift`): the exact minutes with these visits, less what they cost. `line`: moves up to the board, becomes
+// the whole tour. bought: how many visits are too many
+static float playBought(WalkAny& w, const Families& F, const State& s, int family, vector<Move>& line, int tries, int& bought) {
+  State more = s;
+  if (Walk2::gift > 0)
+    for (int q = 1; q < 63; q++)
+      if (!(F.list[family].squares >> q & 1)) {
+        const int v = min(3, visitsLeft(s, q) + 1);
+        more.b0 = (more.b0 & ~(1ULL << q)) | (u64)(v & 1) << q, more.b1 = (more.b1 & ~(1ULL << q)) | (u64)(v >> 1) << q;
+      }
+  const int T = playExact(w, F, more, family, line, tries);
+  int visits[64] = {};
+  bought = 0;
+  if (T <= 0) return T;
+  for (auto& y : line) visits[y.q]++;
+  for (int q = 0; q < 63; q++) bought += max(0, visits[q] - 3 + (q == 0));
+  return T - Walk2::gift * bought;
 }
 #ifdef GENERAL
 using AnyWalk = WalkAny;

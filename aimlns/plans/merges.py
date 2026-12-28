@@ -182,6 +182,14 @@ class Board(Plan):
         self.time[kind] += time.time() - t
         self.count[kind] += 1
         good = info.primal_solution_status == 2 if integer else solved(h)
+        if not good and not integer:                             # the interior point method can fail: ask the simplex method
+            self.count['failed'] += 1
+            for k, x in (('solver', 'simplex'), ('time_limit', float(seconds) * 3)): h.setOptionValue(k, x)
+            h.clearSolver()
+            h.run()
+            info, good = h.getInfo(), solved(h)
+            if good: self.count['saved by simplex'] += 1
+            elif h.getModelStatus() != highspy.HighsModelStatus.kInfeasible: self.count['still unclear: ' + str(h.getModelStatus())] += 1
         if not good: return None, None, None
         sol, value = h.getSolution(), self.const - info.objective_function_value
         x = np.array(sol.col_value)
@@ -304,6 +312,7 @@ class Board(Plan):
         scale = max(1., float(np.mean([visit[q] for q in range(1, 63) if q not in self.H and visit[q] < 70])) / 1.7)
         climbs = self.climbs if len(self.climbs) <= 1500 else heapq.nsmallest(1500, self.climbs, key=lambda c: sum(visit[q] for _, q in moves_of(c)))
         best, new, good = 0., 0, 0
+        lib.options(self.random.choice([3., 3., 8.]) * scale, None, 4, 6)
         for w in (width, 4 * width) if wide else (width,):
             for i in range(len(GUESSES)):
                 g = GUESSES[(self.count['beam'] + i) % len(GUESSES)]
@@ -350,6 +359,16 @@ class Board(Plan):
         return v
 
     # ---------------------------------------------------------------- branch and price
+    sure = not os.environ.get('NOT_SURE')
+    def rescue(self, prices):
+        """lines of new merges for prices at which the library has none"""
+        n, best = self.beam(prices, 8000, tries=2, noise=0.)
+        if n and best < -.5: return True
+        n2, best2 = self.near(prices)
+        if n2 and best2 < -.5: return True
+        n, best = self.beam(prices, 24000, tries=3, noise=.3)
+        return bool(n) and best < -.5
+
     def settle(self, waits, local, before, cut):
         """New lines for a node of the tree, until its value is as good as `before` or nothing better comes: the value, or None if
         this branch has no tour of `cut` minutes. HiGHS' interior point method gives prices from the middle of all optimal
@@ -371,7 +390,11 @@ class Board(Plan):
                 nonlocal nears, beams, small
                 n, best = self.price(prices)
                 if best < -4 and small < 6: small += best > -8; return True
-                if v < cut - 1 and self.hopeless(prices, cut - v): return None
+                if v < cut - 1 and self.hopeless(prices, cut - v):
+                    if not self.sure: return None
+                    self.count['asked'] += 1
+                    if self.rescue(prices): self.count['rescued'] += 1; return True
+                    return None
                 if self.unclear and self.closer(prices)[0]: return True
                 if not nears and v < before - 3 and self.random.random() < .5:
                     nears = 1
@@ -442,7 +465,7 @@ class Board(Plan):
                 for q, r in b.row_group.items(): group[q, 0] = -d[r]
                 for q, r in b.row_end.items(): end[q] = -d[r]
                 prices = visit, group, end, d[b.row_one]
-                if b.hopeless(prices, s.cut - value): return b.const - s.cut + 1
+                if b.hopeless(prices, s.cut - value) and not (b.sure and b.rescue(prices)): return b.const - s.cut + 1
                 b.price(prices, active=3000)
             def pricerredcost(self):
                 end = self.look()
@@ -520,14 +543,77 @@ class Board(Plan):
         M.optimize()
         self.time['integers'] += time.time() - t
         self.count['integers'] += 1
+        self.status = M.getStatus()
         if not M.getNSols(): return None
         sol = M.getBestSol()
         return self.measure(waits, np.array([M.getSolVal(sol, X[i]) if i in X else 0. for i in range(self.n + len(self.pool['gain']))]), cut)
+
+    def nearest(self, waits, i, least, seconds, penalty=60., noise=0.):
+        """a whole walk for line i of the pool that may ask for more visits than there are, or for other groups, at `penalty` minutes each:
+        (value, {column: number}, too many visits, wrong groups) or None if it would be worth less than `least`"""
+        from pyscipopt import SCIP_PARAMSETTING as PS, Model
+        t, M, pool, save = time.time(), Model(), self.pool, self.cost.copy()
+        self.pool = {k: a[i:i + 1] for k, a in pool.items()}
+        self.cost[self.over + self.wrong] = penalty
+        if noise: self.cost[:len(self.walk)] += np.random.default_rng(self.random.randrange(1 << 30)).uniform(0, noise, len(self.walk)) * (self.cost[:len(self.walk)] > -1)
+        try:
+            h = self.program(waits, {}, 'walk')
+            for c in self.over + self.wrong: h.changeColBounds(c, 0., float(self.ub[c])); h.changeColIntegrality(c, highspy.HighsVarType.kContinuous)
+            with tempfile.TemporaryDirectory() as d:
+                h.writeModel(d + '/p.mps')
+                M.hideOutput()
+                M.readProblem(d + '/p.mps')
+            X = {int(x.name.strip('cC')): x for x in M.getVars()}
+            M.setParam('limits/time', float(seconds))
+            M.setHeuristics(PS.FAST); M.setSeparating(PS.FAST); M.setPresolve(PS.FAST)
+            M.setObjlimit(self.const - least + .5)
+            for c, a in enumerate(self.walk):
+                if a[3] in ('rep', 'rev', 'sit', 'lone', 'repl', 'revl', 'end') and c in X: M.chgVarBranchPriority(X[c], 4)
+            for ys in self.choices.values():
+                for y in ys:
+                    if y in X: M.chgVarBranchPriority(X[y], 3)
+            connected(M, {c: X.get(c, 0) for c in range(self.n)} if len(X) < self.n else X, self.walk, self.walk_start, self.ub)
+            M.optimize()
+            self.status = M.getStatus()
+            if not M.getNSols(): return None
+            sol = M.getBestSol()
+            x = np.array([M.getSolVal(sol, X[c]) if c in X else 0. for c in range(self.n)])
+            value = self.const - float(save @ x) + float(pool['gain'][i]) + float(save[self.over + self.wrong] @ x[self.over + self.wrong]) - penalty * float(x[self.over + self.wrong].sum())
+            return value, {c: round(x[c]) for c in range(self.n) if c not in self.free}, round(float(x[self.over].sum()), 1), round(float(x[self.wrong].sum()), 1)
+        finally:
+            self.pool, self.cost = pool, save
+            self.time['nearest'] += time.time() - t
+            self.count['nearest'] += 1
+
+    def fitting(self, walk, width=32000):
+        """lines of the beam with exactly the groups and the last square of a whole walk, and with the visits that it leaves; returns how many are new"""
+        t, taken, entry, label = time.time(), np.zeros(64, int), np.full(64, 1e9), np.zeros((64, 2))
+        for i, a in enumerate(self.walk):
+            for q in a[5]:
+                if walk[i] and q not in self.H: taken[q] += walk[i]
+        ends = [q for q, r in self.row_end.items() if any(walk.get(int(c)) and a[3] == 'entry' and a[4][0] == q for c, a in enumerate(self.walk))]
+        for q in ends: entry[q] = 0.
+        for s in self.H:
+            lower = any(walk.get(y) for y, g in self.of_group[s].items() if g)
+            label[s, 0 if lower else 1] = 200.
+        new, visit = 0, np.array([1.5] * 64)
+        lib.options(3., taken, 4, 6)
+        for k, g in enumerate(GUESSES):
+            r = lib.beam(self.fam.squares, self.climbs, self.ends, self.low, self.up, visit, label, entry, g, width, limit=190., noise=.3 * (k > 2), seed=self.random.randrange(1 << 40))
+            if not len(r['gain']): continue
+            r['cost'] = -r['gain'].astype(np.float32)
+            new += self.add(varied(r, 300))
+        lib.options()
+        self.time['fitting'] += time.time() - t
+        self.count['fitting'] += 1
+        self.count['fitting lines'] += new
+        return new
 
     def measure(self, waits, x, cut):
         """one line for a walk in integers, new ones if need be: (minutes, tour) or None"""
         walk = {i: round(x[i]) for i in range(self.n) if i not in self.free}
         self.count['walks'] += 1
+        if self.lp(waits, walk, True, 20, cut)[0] is None: self.fitting(walk)
         for r in range(8):
             v, _, x = self.lp(waits, walk, True, 20, cut)
             if v is not None: return self.tour(x)
@@ -542,7 +628,7 @@ class Board(Plan):
         moves, last = lib.levels_of(line) if type(line) is str else lib.levels_of_way(np.frombuffer(line[1], np.int8), self.plans[line[0]])
         return self.play(self.walk_moves([round(v) for v in x[:len(self.walk)]], moves, last))
 
-    def state(self): return ', '.join(f'{k} {self.count[k]}x {v:.0f} s' for k, v in self.time.items()) + f', {self.count["walks"]} walks, {len(self.plans)} plans'
+    def state(self): return ', '.join(f'{k} {self.count[k]}x {v:.0f} s' for k, v in self.time.items()) + ', ' + ', '.join(f'{k} {v}' for k, v in self.count.items() if k not in self.time) + f', {len(self.plans)} plans'
 
 
 def plan_of_text(text, fam):

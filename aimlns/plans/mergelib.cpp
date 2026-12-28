@@ -15,7 +15,11 @@ struct Goal {
   int low, up;
   float price[64], label[64][2], entry[64];
   float perWait, alone;     // guesses: cost of a group that still has to sink, and of a dance square that stands alone
+  float mend = 1e9f;        // and of a dance square that is on its way to the wrong group, while its opposite still has to sink: a wait there can lift it
 };
+static float mendCost = 1e9f;     // set by merge_options
+static int takenVisits[64], sameShape = 4;
+static int openWaits = 0;         // so many levels may be waited before a jump inside the group even if no group stands there: a later jump needs this length
 struct Judged {
   bool ok, done;
   int groups;  // that still have to sink
@@ -50,8 +54,11 @@ static Judged judge(const Goal& G, const int16_t* z) {
     const int s = __builtin_ctzll(t), y = z[s];
     if (y < G.low) return dead;
     const int e = y + 24 < 96 ? at[y + 24] : 127;
-    if (e != 127) h += G.label[s][e == G.low];
-    else if (y <= G.up) h += G.label[s][y == G.low];
+    if (e != 127 || y <= G.up) {
+      const int g = e != 127 ? e == G.low : y == G.low, o = 63 - s;
+      const float here = G.label[s][g], other = G.label[s][1 - g] + G.mend;
+      h += here > other && (G.rest >> o & 1) && z[o] > G.end[o] ? other : here;
+    }
     else {
       if (y > highest) return dead;  // nobody can fetch it any more
       h += min(G.label[s][0], G.label[s][1]) + G.alone;
@@ -96,6 +103,11 @@ static pair<int, int> reach(const Goal& G, const State& s) {
 }
 
 extern "C" {
+// mend: see Goal. taken: visits that are not there for the merge (or null). same: how many positions with the same levels and square a layer may keep
+void merge_options(float mend, const int* taken, int same, int open) {
+  mendCost = mend, sameShape = same, openWaits = open;
+  for (int q = 0; q < 64; q++) takenVisits[q] = taken ? taken[q] : 0;
+}
 void merge_ready() {
   static bool done = false;
   if (!done) initTables();
@@ -110,7 +122,7 @@ int merge_beam(unsigned long long dance, const char* starts, const int* ends, in
                int most) {
   Goal G;
   G.dance = dance, G.rest = ~dance, G.spares = 0;
-  G.low = low, G.up = up, G.perWait = perWait, G.alone = alone;
+  G.low = low, G.up = up, G.perWait = perWait, G.alone = alone, G.mend = mendCost;
   for (int q = 0; q < 64; q++) {
     G.end[q] = ends[q], G.price[q] = price[q], G.entry[q] = entry[q];
     G.label[q][0] = label[2 * q], G.label[q][1] = label[2 * q + 1];
@@ -147,6 +159,12 @@ int merge_beam(unsigned long long dance, const char* starts, const int* ends, in
     State s;
     const auto m = parseMoves(l);
     if (m.empty() || !replay(m, s)) continue;
+    bool room = true;
+    for (int q = 0; q < 63 && room; q++) {
+      room = visitsLeft(s, q) - takenVisits[q] >= (q == s.pos);
+      for (int i = 0; i < takenVisits[q] && room; i++) useVisit(s.b0, s.b1, q);
+    }
+    if (!room) continue;
     s.sc = first - s.T;
     for (int q = 0; q < 64; q++) s.sc -= s.z[q];
     for (auto& x : m) s.sc += G.price[x.q];
@@ -223,7 +241,7 @@ int merge_beam(unsigned long long dance, const char* starts, const int* ends, in
           put(0);
           // any length is possible before a jump inside the group: to other points on the way, or to the end
           for (int D = 1; D <= deepest; D++)
-            if (A - D == goal || atLevel(s.z, A - D)) put(D);
+            if (D <= openWaits || A - D == goal || atLevel(s.z, A - D)) put(D);
         } else {
           put(A + k - s.z[q]);
           if (k) put(A - k - s.z[q]);
@@ -279,7 +297,7 @@ int merge_beam(unsigned long long dance, const char* starts, const int* ends, in
       State& o = look[i];
       const State& s = cur[x.parent];
       int& c = shape[hashHeights(o.z) ^ ZP[o.pos]];
-      if (c >= 4 || !seen.insert(hashState(o)).second) continue;
+      if (c >= sameShape || !seen.insert(hashState(o)).second) continue;
       c++;
       o.sc = s.sc + G.price[x.q] - (x.D && s.z[63 - s.pos] != s.z[s.pos] ? x.D : 0);
       hist.back().push_back({x.parent, (int16_t)(o.T - s.T), x.q});
@@ -306,7 +324,7 @@ int merge_beam(unsigned long long dance, const char* starts, const int* ends, in
     if ((int)t.size() >= lineSize) continue;
     State s;
     s.b0 = f.b0, s.b1 = f.b1;
-    for (int q = 0; q < 64; q++) visits[64 * made + q] = 3 - visitsLeft(s, q);
+    for (int q = 0; q < 64; q++) visits[64 * made + q] = 3 - visitsLeft(s, q) - (q < 63 ? takenVisits[q] : 0);
     visits[64 * made + f.end]++;  // the square it stands on is counted only when it leaves
     visits[64 * made]--;          // the start is no jump
     lower[made] = f.low, gain[made] = f.gain, end[made] = f.end, costs[made] = f.cost;

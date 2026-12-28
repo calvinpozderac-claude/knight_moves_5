@@ -155,6 +155,13 @@ def beam(squares, starts, ends, low, up, price, label, entry, guess=(4., 3., 0.)
     return dict(visits=v[:n], lower=lo[:n], gain=g[:n], end=e[:n], cost=c[:n], line=line)
 
 
+def options(mend=1e9, taken=None, same=4, open=0):
+    """for the next calls of `beam`: the cost of a dance square on its way to the wrong group that can still be lifted; visits that are not there"""
+    _M.merge_options.argtypes = [ctypes.c_float, ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+    a = None if taken is None else np.ascontiguousarray(taken, np.int32)
+    _M.merge_options(float(mend), None if a is None else a.ctypes.data, int(same), int(open))
+
+
 def levels_of(text):
     """moves (levels, square) of a line of the beam, and the levels of its last wait"""
     a, last = text.rsplit(' +', 1)

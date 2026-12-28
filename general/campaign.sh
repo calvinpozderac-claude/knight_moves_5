@@ -10,7 +10,7 @@ for f in $(ls "$KINDS"/*.txt | sort | sed -n "$((FIRST + 1)),$((LAST + 1))p"); d
   [ -e "$OUT/STOP" ] && break
   n=$(basename "$f" .txt); D="$OUT/$n"
   [ -e "$D/log.txt" ] && continue
-  bash general/run.sh "$D" "$HOURS" --threads "$THREADS" --start "$f" --main 0.6 --slope 20 --stall 2500 --whim 0.2 --wild 0.02 --themes 20000 --seed "$((RANDOM + 1))"
+  bash general/run.sh "$D" "$HOURS" --threads "$THREADS" --start "$f" --main 0.6 --slope 20 --stall 2500 --whim 0.2 --style 0.2 --strata 0.3 --wild 0.02 --themes 20000 --seed "$((RANDOM + 1))"
   sleep 30
   until grep -q " end: best" "$D/log.txt" 2>/dev/null; do sleep 5; [ -e "$OUT/STOP" ] && touch "$D/STOP"; done
   touch "$D/STOP"
