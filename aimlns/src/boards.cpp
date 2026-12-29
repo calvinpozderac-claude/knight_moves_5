@@ -113,6 +113,8 @@ struct Search {
   // 18,000 boards of all ranks: error 84 minutes instead of 168, and 97 % instead of 71 % of the best boards come out on top.
   float fairShare = 0;
   int openMost = 3;      // longest wait of the merge before a jump inside the sinking group
+  string pairSets;       // dances with a pair played early (families.h, addPairs) for these sets: 3f3f3f0f0f030300:f8,...
+  bool onlyPairs = false;  // no other dances
   string just;           // nothing but these sets of dance squares, for example 7f3f3f070f030300:g8,...
   int leastSquares = 0, mostSquares = 31;  // families with fewer or more dance squares are left out too
   bool noPlain = false;  // only dances with breaks, in all pools
@@ -213,6 +215,7 @@ struct Search {
     x.pos = b.pos;
     x.offset = b.up - b.low;
     x.breaks = F.list[family].breaks;
+    if (F.list[family].pairA >= 0) x.breaks = Sample::PAIRS + 1 + (F.list[family].flip != 0), x.flip = 1ULL << F.list[family].pairA | 1ULL << F.list[family].pairB;
     x.y = max(-1500.f, value - b.minute - DANCE) / 300;
     lock_guard<mutex> g(dataMu);
     const size_t most = 2000000;
@@ -851,7 +854,7 @@ struct Search {
       for (int k = 0; k < (int)F.list.size(); k++) {
         const auto& g = F.list[k];
         const int d =
-            PC(g.squares ^ f.squares) + PC((g.flip ^ f.flip) & g.squares & f.squares) + (g.breaks != f.breaks);
+            PC(g.squares ^ f.squares) + PC((g.flip ^ f.flip) & g.squares & f.squares) + (g.breaks != f.breaks) + (g.pairA != f.pairA || g.pairB != f.pairB ? 1 + (g.pairA < 0) + (f.pairA < 0) : 0);
         if (d > 14 || k == family) continue;
         id.push_back(k);
         sum.push_back((sum.empty() ? 0 : sum.back()) + exp(-d / 2.5) * (F.list[k].last == f.last ? 1 : .4));
@@ -1125,7 +1128,7 @@ struct Search {
               guess->change(sum, b.code, ValueNet::sideOf(x.last), F.list[have].choice, x.choice, F.list[have].last,
                             x.last);
             else
-              guess->firstLayer(b.code, x.squares, x.flip, x.last, b.pos, b.up - b.low, sum);
+              guess->firstLayer(b.code, Families::toldSquares(x), x.flip, x.last, b.pos, b.up - b.low, sum);
             have = f;
           }
           float v = guess ? DANCE + b.minute + guess->rest(sum) : found[i].sc + 20 * (float)U();
@@ -1449,11 +1452,18 @@ struct Search {
       if (family < 0) say("unknown family " + x);
       if (family >= 0) onlyFamilies.insert(family);
     }
-    if (!without.empty() || leastSquares || mostSquares < 31 || !freePair.empty() || !just.empty() || noPlain) {
+    if (!pairSets.empty()) {
+      vector<pair<u64, int>> sets;
+      stringstream names(pairSets);
+      for (string x; getline(names, x, ',');) if (x.size() > 3) sets.push_back({strtoull(x.c_str(), nullptr, 16), (x[x.size() - 1] - '1') * 8 + x[x.size() - 2] - 'a'});
+      say(to_string(F.addPairs(sets, threads)) + " dances with a pair that is played early");
+    }
+    if (!without.empty() || leastSquares || mostSquares < 31 || !freePair.empty() || !just.empty() || noPlain || onlyPairs) {
       stringstream sets(without);
       banned.assign(F.list.size(), 0);
       int n = 0;
       for (size_t k = 0; k < F.list.size(); k++) if (F.list[k].m < leastSquares) n++, banned[k] = 1;
+      if (onlyPairs) for (size_t k = 0; k < F.list.size(); k++) if (F.list[k].pairA < 0 && !banned[k]) n++, banned[k] = 1;
       if (noPlain) for (size_t k = 0; k < F.list.size(); k++) if (!F.list[k].breaks && !banned[k]) n++, banned[k] = 1;
       for (size_t k = 0; k < F.list.size(); k++) if (F.list[k].m > mostSquares && !banned[k]) n++, banned[k] = 1;
       if (!just.empty()) {  // sets of squares with the last square, all breaks allowed
@@ -1616,6 +1626,10 @@ int main(int argc, char** argv) {
       s->mostSquares = stoi(v);
     else if (a == "--just")
       s->just = v;
+    else if (a == "--pairs")
+      s->pairSets = v;
+    else if (a == "--only-pairs")
+      s->onlyPairs = stoi(v);
     else if (a == "--free-pair")
       s->freePair = v;
     else if (a == "--open")

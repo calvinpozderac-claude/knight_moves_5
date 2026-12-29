@@ -37,6 +37,7 @@ struct Families {
     uint8_t choice[32];  // for each pair k: 0 if the dance uses square k, 1 for its opposite, 2 for neither; +3 if that
                          // square is flipped
     u64 flip = 0;        // squares in the other group than their colour says
+    int8_t pairA = -1, pairB = -1;  // two neighbouring squares that must be played early, during the walk (see addPairs); pairA waits first
     int8_t breaks = 0;
     static constexpr int PASS_WORDS = 3;  // a family with breaks keeps up to 64 times as many paths
     // ways to pass the breaks: a square for each one, and whether it must start the dance in the upper group
@@ -146,7 +147,9 @@ struct Families {
   static constexpr const char* SIGNS = "/+*#";
   static string name(const Family& f) {
     char t[40];
-    if (f.breaks)
+    if (f.pairA >= 0)
+      snprintf(t, sizeof t, "%llx~%s%s", (unsigned long long)f.squares, nm(f.pairA).c_str(), nm(f.pairB).c_str());
+    else if (f.breaks)
       snprintf(t, sizeof t, "%llx%c%llx", (unsigned long long)f.squares, SIGNS[f.breaks - 1],
                (unsigned long long)f.flip);
     else
@@ -155,6 +158,14 @@ struct Families {
   }
   int find(const string& name, const string& last) const {
     if (last.size() != 2) return -1;
+    if (const size_t p = name.find('~'); p != string::npos) {
+      if (name.size() < p + 5) return -1;
+      const auto at = [&](size_t i) { return (name[i + 1] - '1') * 8 + name[i] - 'a'; };
+      const int A = at(p + 1), B = at(p + 3), l = (last[1] - '1') * 8 + last[0] - 'a';
+      for (u64 flip : {(u64)0, 1ULL << A | 1ULL << B})
+        if (const auto it = index.find({strtoull(name.c_str(), nullptr, 16), l, flip, 100 + 64 * A + B}); it != index.end()) return it->second;
+      return -1;
+    }
     const size_t k = name.find_first_of(SIGNS);
     const bool none = k == string::npos;
     return find(strtoull(name.c_str(), nullptr, 16), (last[1] - '1') * 8 + last[0] - 'a',
@@ -395,6 +406,59 @@ struct Families {
       if (!any) break;
     }
     list.swap(some);
+  }
+  // What the board network and the samples are told about the squares of a family (see Sample): all of them, or those without a pair that is played early
+  static u64 toldSquares(const Family& f) { return f.pairA >= 0 && !f.flip ? f.squares & ~(1ULL << f.pairA | 1ULL << f.pairB) : f.squares; }
+  int findPair(u64 squares, int last, int A, int B, bool turned) const {
+    auto it = index.find({squares, last, turned ? 1ULL << A | 1ULL << B : 0, 100 + 64 * A + B});
+    return it == index.end() ? -1 : it->second;
+  }
+  // Dances in which two neighbouring squares are played early, somewhere in the walk (walk2.h): the rest of the dance is a path over the other 28 squares. One family for
+  // each pair and each of the two ways in which it can stand in the groups. sets: (dance squares, last square)
+  int addPairs(const vector<pair<u64, int>>& sets, int threads) {
+    struct Job { u64 squares; int last, a, b; vector<Path> paths; };
+    vector<Job> work;
+    for (auto& [squares, last] : sets)
+      for (u64 t = squares; t; t &= t - 1) {
+        const int a = __builtin_ctzll(t);
+        for (u64 k = STEP1[a] & squares; k; k &= k - 1) if (const int b = __builtin_ctzll(k); b > a) work.push_back({squares, last, a, b, {}});
+      }
+    atomic<size_t> next{0};
+    vector<thread> th;
+    for (int t = 0; t < threads; t++)
+      th.emplace_back([&] {
+        for (size_t i; (i = next++) < work.size();) {
+          auto& j = work[i];
+          const u64 rest = j.squares & ~(1ULL << j.a | 1ULL << j.b);
+          Broken r = findBreaks(rest, j.last, 0);
+          for (auto& x : r.paths) j.paths.insert(j.paths.end(), x.second.begin(), x.second.end());
+          if (!j.paths.empty()) choose(j.paths, rest, 0, jumpType[j.last][63] ? jumpType[j.last][63] : 4);
+        }
+      });
+    for (auto& t : th) t.join();
+    int added = 0;
+    for (auto& j : work) {
+      if (j.paths.empty()) continue;
+      const int from = paths.size();
+      paths.insert(paths.end(), j.paths.begin(), j.paths.end());
+      for (int turned = 0; turned < 2; turned++) {
+        Family f;
+        f.squares = j.squares, f.last = j.last, f.m = 28, f.end = jumpType[j.last][63], f.lastUp = false, f.bonus = 0;
+        if (const Over* o = f.end ? nullptr : overOf(f.last)) f.end = 4, f.via = o->via;
+        const int low = lowerColour(f), upper = ((j.a % 8 + j.a / 8) & 1) != low ? j.a : j.b, other = j.a + j.b - upper;
+        f.pairA = turned ? other : upper, f.pairB = turned ? upper : other;
+        f.flip = turned ? 1ULL << j.a | 1ULL << j.b : 0;
+        for (int k = 0; k < 32; k++) {
+          f.choice[k] = f.squares >> k & 1 ? 0 : f.squares >> (63 - k) & 1 ? 1 : 2;
+          if (f.choice[k] < 2 && f.flip >> (f.choice[k] ? 63 - k : k) & 1) f.choice[k] += 3;
+          if (!turned && (k == orb(j.a) || k == orb(j.b))) f.choice[k] = 2;   // for the board network such a pair is no part of the dance; without that it could not tell the pairs apart
+        }
+        f.from = from, f.n = f.few = j.paths.size();
+        index[{f.squares, f.last, f.flip, 100 + 64 * f.pairA + f.pairB}] = list.size();
+        list.push_back(f), added++;
+      }
+    }
+    return added;
   }
   // adds the families with breaks for sets of squares, given as (squares, last square, number of breaks)
   int addBreaks(const vector<tuple<u64, int, int>>& sets, int threads) {

@@ -1,0 +1,323 @@
+// The beam over the ways to a board (mergelib.cpp) with a learned order instead of three guesses. Included by mergelib.cpp and linelab.cpp.
+//
+// The network sees every square with its height above the lower group of the board, the visits left there, what a visit costs, and the group in which the square must end, the
+// knight's square, and the square on which the way must end. Its output is what the rest of the way will cost, in tens of minutes times `scale` (the average price of a visit
+// divided by 1.5); only positions after equally many jumps are compared.
+// linelab.cpp trains it on known ways: every position on them should be ranked ahead of its rivals.
+#pragma once
+#include "../src/simd.h"
+
+#ifndef LINENET_D1
+#define LINENET_D1 48
+#define LINENET_D2 16
+#endif
+struct LineNet {
+  static const int D1 = LINENET_D1, D2 = LINENET_D2, HEIGHTS = 25, SLOTS = 8, CLASSES = 6, SQUARES = 64 * HEIGHTS * SLOTS * CLASSES, ROWS = SQUARES + 64 + 65;
+  vector<float> rows = vector<float>((size_t)ROWS * D1);
+  float b1[D1] = {}, w2[D2][D1] = {}, b2[D2] = {}, w3[D2] = {}, b3 = 0;
+  alignas(64) float byColumn[D1][D2];
+  bool ready = false;
+  void finish() { for (int j = 0; j < D2; j++) for (int i = 0; i < D1; i++) byColumn[i][j] = w2[j][i]; ready = true; }
+  // slot: a dance square: 0 must end low, 1 up, 2 may end anywhere; another square: visits left, + 4 if it must end in the upper group
+  // There is a set of rows for each price in KNOT; `mixed` makes the rows for given prices (those of the two next knots in the right proportion), and `row` is a number among those.
+  static const int BASE = 64 * HEIGHTS * SLOTS, MIXED = BASE + 64 + 65;
+  static constexpr float KNOT[CLASSES] = {0, 8, 18, 30, 45, 62};
+  static int row(int q, int y, int slot) { return (q * HEIGHTS + max(0, min(HEIGHTS - 1, y))) * SLOTS + slot; }
+  void mixed(const float* price, u64 squares, vector<float>& to) const {   // squares: those that have a price
+    to.resize((size_t)MIXED * D1);
+    memcpy(&to[(size_t)BASE * D1], &rows[(size_t)SQUARES * D1], (size_t)(64 + 65) * D1 * sizeof(float));
+    for (int q = 0; q < 64; q++) {
+      const float p = squares >> q & 1 ? price[q] : 0;
+      int k = 0;
+      while (k < CLASSES - 2 && p >= KNOT[k + 1]) k++;
+      const float b = max(0.f, min(1.f, (p - KNOT[k]) / (KNOT[k + 1] - KNOT[k]))), a = 1 - b;
+      for (int r = q * HEIGHTS * SLOTS; r < (q + 1) * HEIGHTS * SLOTS; r++) {
+        const float *x = &rows[(size_t)(r * CLASSES + k) * D1], *y = x + D1;
+        float* z = &to[(size_t)r * D1];
+        for (int i = 0; i < D1; i++) z[i] = a * x[i] + b * y[i];
+      }
+    }
+  }
+  static void add(float* a, const vector<float>& from, int r) {
+    const float* x = &from[(size_t)r * D1];
+    for (int k = 0; k < D1; k += 16) _mm512_storeu_ps(a + k, _mm512_add_ps(_mm512_loadu_ps(a + k), _mm512_loadu_ps(x + k)));
+  }
+  float out(const float* a) const {
+    return lastLayers<D1, D2>(a, &byColumn[0][0], b2, w3, b3);
+  }
+  bool load(const string& fn) {
+    ifstream f(fn, ios::binary);
+    int32_t head[4];
+    const int before = 64 * HEIGHTS * SLOTS;   // networks without prices
+    if (!f.read((char*)head, sizeof head) || head[0] != 0x4C494E45 || head[1] > D1 || head[2] > D2 || (head[3] != ROWS && head[3] != before + 64 + 65)) return false;
+    auto get = [&](void* x, size_t n) { return (bool)f.read((char*)x, n); };
+    bool ok = true;
+    const int A = head[1], B = head[2];
+    if (head[3] == ROWS) for (int r = 0; r < ROWS && ok; r++) ok = get(&rows[(size_t)r * D1], A * 4);
+    else if (A != D1) return false;
+    else {
+      vector<float> old((size_t)head[3] * D1);
+      ok = get(old.data(), old.size() * 4);
+      for (int r = 0; r < before; r++) for (int c = 0; c < CLASSES; c++) memcpy(&rows[(size_t)(r * CLASSES + c) * D1], &old[(size_t)r * D1], D1 * 4);
+      memcpy(&rows[(size_t)SQUARES * D1], &old[(size_t)before * D1], (size_t)129 * D1 * 4);
+    }
+    fill(b1, b1 + D1, -1.f), fill(&w2[0][0], &w2[0][0] + D1 * D2, 0.f), fill(b2, b2 + D2, 0.f), fill(w3, w3 + D2, 0.f);
+    ok = ok && get(b1, A * 4);
+    for (int j = 0; j < B; j++) ok = ok && get(w2[j], A * 4);
+    ok = ok && get(b2, B * 4) && get(w3, B * 4) && get(&b3, 4);
+    if (ok) finish();
+    return ok;
+  }
+  bool save(const string& fn) const {
+    ofstream f(fn, ios::binary);
+    const int32_t head[4] = {0x4C494E45, D1, D2, ROWS};
+    auto put = [&](const void* x, size_t n) { f.write((const char*)x, n); };
+    put(head, sizeof head), put(rows.data(), rows.size() * 4), put(b1, sizeof b1), put(w2, sizeof w2), put(b2, sizeof b2), put(w3, sizeof w3), put(&b3, 4);
+    return f.good();
+  }
+};
+
+struct LineBeam {
+  struct Back { int parent; int16_t w; int8_t q; };
+  struct Child { float f; int parent; int16_t D; int8_t q; };
+  struct Found { float cost; int level, index, w, gain, end; u64 low, b0, b1; };
+  struct Lesson {   // the good position first
+    vector<array<int32_t, 66>> row; vector<float> known, weight; array<float, 64> price;
+    void write(ostream& f) const {   // for plans/train_sides.py
+      const int32_t head[2] = {(int32_t)row.size(), 1};
+      f.write((const char*)head, 8), f.write((const char*)price.data(), 256);
+      for (size_t i = 0; i < row.size(); i++) {
+        uint16_t r[66];
+        for (int k = 0; k < 66; k++) r[k] = row[i][k];
+        f.write((const char*)r, sizeof r), f.write((const char*)&known[i], 4), f.write((const char*)&weight[i], 4);
+      }
+    }
+  };
+  Goal G;
+  const LineNet* net = nullptr;
+  int8_t target[64];
+  vector<float> table;   // of the network, for the prices of this problem
+  int entryAt = 64;
+  int same = 40, open = 6;
+  // Visits that the later part of the tour needs. With `gift` they may be used all the same: every visit too many costs so much, at most `mostGifts` of them (State::ex counts
+  // them). Without it the starts must have them taken off already.
+  int taken[64] = {};
+  float gift = 0;
+  int mostGifts = 0;
+  float scale = 1;     // of what the network says; it was trained with 1.5 minutes per visit
+  bool sharp = true;   // false: the guesses of mergelib.cpp decide, for the first lessons
+  vector<vector<Back>> hist;
+  vector<State> cur, next, look;
+  vector<Child> v;
+  unordered_map<u64, Found> found;
+
+  void begin() {
+    for (int q = 0; q < 64; q++) target[q] = !(G.dance >> q & 1) ? (G.end[q] == G.up ? 4 : 0) : G.label[q][0] >= 100 ? 0 : G.label[q][1] >= 100 ? 1 : 2;
+    if (net) net->mixed(G.price, ~G.dance & ~(1ULL << 63) & ~1ULL, table);
+    int n = 0;
+    entryAt = 64;
+    for (int q = 0; q < 64; q++) if (G.entry[q] < 1e8f) n++, entryAt = q;
+    if (n != 1) entryAt = 64;
+  }
+  int slot(int q, u64 b0, u64 b1) const { return target[q] + (G.dance >> q & 1 ? 0 : max(0, (int)(b0 >> q & 1) + 2 * (int)(b1 >> q & 1) - (gift > 0 ? taken[q] : 0))); }
+  bool over(const State& s, int q) const { return gift > 0 && visitsLeft(s, q) <= taken[q]; }   // is one more visit of q one too many?
+  // rows of the position after a wait (heights z, visits b0, b1) with the knight on q
+  void rowsOf(const int16_t* z, u64 b0, u64 b1, int q, array<int32_t, 66>& r) const {
+    for (int i = 0; i < 64; i++) r[i] = LineNet::row(i, z[i] - G.low, slot(i, b0, b1));
+    r[64] = LineNet::BASE + q, r[65] = LineNet::BASE + 64 + entryAt;
+  }
+  // starts: positions after the climbs, `sc` is what their visits cost less what their waits have gained. aim: a known way to follow, for lessons (or null). Returns the
+  // number of different ways found; lost: the jump after which the known way was no longer in the beam (-1: never)
+  int run(const vector<State>& starts, int width, int jumps, float limit, u64 r, float noise, size_t most, const vector<State>* aim = nullptr, vector<Lesson>* lessons = nullptr, int* lost = nullptr) {
+    begin();
+    const State s0 = startState();
+    int first = 0;
+    for (int i = 0; i < 64; i++) first += s0.z[i];
+    cur = starts, found.clear(), hist.assign(1, {});
+    for (int i = 0; i < (int)cur.size(); i++) hist[0].push_back({i, 0, 0});
+    if (lost) *lost = -1;
+    int at = -1;   // the known way in the beam
+    if (aim) {
+      for (int i = 0; i < (int)cur.size() && at < 0; i++) if (alike(cur[i], (*aim)[0])) at = i;
+      if (at < 0) return 0;
+    }
+    bool gone = false;
+    for (int j = 0; j < jumps && !cur.empty(); j++) {
+      v.clear();
+      const int tooMany = max(3, 15 - (int)(.45 * j));
+      int good = -1;
+      for (int i = 0; i < (int)cur.size(); i++) {
+        const State& s = cur[i];
+        const int p = s.pos, A = s.z[p], O = 63 - p;
+        const u64 m = atLevel(s.z, A) & ~(1ULL << O);
+        const int n = PC(m);
+        const bool level = s.z[O] == A;
+        const u64 with = m & G.rest & (m & G.rest & ~G.spares ? ~G.spares : ~0ULL);
+        int deepest = with && p ? 60 : 0, goal = -100;
+        for (u64 t = with; t; t &= t - 1) { const int q = __builtin_ctzll(t); deepest = min(deepest, A - G.end[q]), goal = max(goal, G.end[q]); }
+        deepest = min(deepest, 62);
+        Judged known[64];
+        float base[64][LineNet::D1];
+        bool have[64] = {}, summed[64] = {};
+        alignas(64) int16_t z[64];
+        u64 b0 = s.b0, b1 = s.b1;
+        useVisit(b0, b1, p);
+        const auto level_ = [&](int D) {
+          memcpy(z, s.z, sizeof z);
+          if (D) {
+            for (u64 t = m; t; t &= t - 1) z[__builtin_ctzll(t)] -= D;
+            if (!level) z[O] += D;
+          }
+        };
+        auto after = [&](int D) -> const Judged& {
+          if (have[D]) return known[D];
+          have[D] = true;
+          level_(D);
+          known[D] = judge(G, z);
+          if (!D || !known[D].ok || !known[D].done) return known[D];
+          known[D].ok = false;   // the board
+          float cost = s.sc + G.entry[p] - (level ? 0 : D);
+          u64 lowSet = 0;
+          int sum = 0;
+          for (u64 t = G.dance; t; t &= t - 1) { const int q = __builtin_ctzll(t); if (z[q] == G.low) lowSet |= 1ULL << q; cost += G.label[q][z[q] == G.low]; }
+          if (G.dance >> p & 1 || G.entry[p] >= 1e8f || cost > limit) return known[D];
+          for (int q = 0; q < 64; q++) sum += z[q];
+          const Found x{cost, j, i, D, s.T + n * D - first + sum, p, lowSet, s.b0, s.b1};
+          u64 h = (lowSet * 0x9E3779B97F4A7C15ULL) ^ (u64)(p * 1000 + x.gain) * 0xC2B2AE3D27D4EB4FULL;
+          h = (h ^ s.b0) * 0xBF58476D1CE4E5B9ULL, h = (h ^ h >> 31 ^ s.b1) * 0x94D049BB133111EBULL;
+          const auto it = found.find(h);
+          if (it == found.end()) { if (found.size() < most * 4) found[h] = x; }
+          else if (cost < it->second.cost) it->second = x;
+          return known[D];
+        };
+        if (goal > -100 && A > goal && A - goal <= deepest) after(A - goal);
+        const u64 left = s.b0 | s.b1;
+        for (int q : neighbours[p]) {
+          if (q == 63 || !(left >> q & 1) || G.dance >> q & 1) continue;
+          const bool extra = over(s, q);
+          if (extra && s.ex >= mostGifts) continue;
+          const int k = jumpType[p][q] == 1 ? 2 : jumpType[p][q] == 2 ? 1 : 0;
+          auto put = [&](int D) {
+            if (D < 0 || D > deepest) return;
+            const Judged& x = after(D);
+            if (!x.ok || x.groups > tooMany) return;
+            float f = s.sc + G.price[q] + (extra ? gift : 0) - (D && !level ? D : 0);
+            if (net && sharp) {
+              float* a = base[D];
+              if (!summed[D]) {
+                summed[D] = true, level_(D);
+                memcpy(a, net->b1, sizeof net->b1);
+                for (int i2 = 0; i2 < 64; i2++) LineNet::add(a, table, LineNet::row(i2, z[i2] - G.low, slot(i2, b0, b1)));
+                LineNet::add(a, table, LineNet::BASE + 64 + entryAt);
+              }
+              float y[LineNet::D1];
+              memcpy(y, a, sizeof y);
+              LineNet::add(y, table, LineNet::BASE + q);
+              f += 10 * scale * net->out(y);
+            } else f += x.h + G.perWait * 0;
+            if (noise > 0) f += noise * (float)((rng(r) >> 40) * (1.0 / (1 << 24)));
+            v.push_back({f, i, (int16_t)D, (int8_t)q});
+          };
+          if (s.z[q] == A) {
+            if (k) continue;
+            put(0);
+            for (int D = 1; D <= deepest; D++) if (D <= open || A - D == goal || atLevel(s.z, A - D)) put(D);
+          } else {
+            put(A + k - s.z[q]);
+            if (k) put(A - k - s.z[q]);
+          }
+        }
+        if (aim && i == at && !gone && j + 1 < (int)aim->size())
+          for (int c = v.size() - 1; c >= 0 && v[c].parent == i; c--)
+            if (State o; v[c].q == (*aim)[j + 1].pos && step(s, v[c].D, v[c].q, o) && alike(o, (*aim)[j + 1])) { good = c; break; }
+      }
+      if (v.empty()) break;
+      const Child own = good >= 0 ? v[good] : Child();
+      if (aim && j + 1 < (int)aim->size() && !gone && good < 0) { gone = true; if (lost && *lost < 0) *lost = 1000 + j; if (lessons) return found.size(); }
+      if (lessons && good >= 0) teach(*lessons, own, width, r);
+      const auto better = [](const Child& a, const Child& b) { return a.f < b.f; };
+      const size_t enough = min(v.size(), (size_t)width * 4);
+      if (enough < v.size()) nth_element(v.begin(), v.begin() + enough, v.end(), better), v.resize(enough);
+      sort(v.begin(), v.end(), better);
+      next.clear(), hist.push_back({});
+      struct Same { int count = 0, last = -1; };
+      unordered_map<u64, Same> shape;
+      vector<int> before;
+      shape.reserve(width * 2), before.reserve(width);
+      const u64 useful = G.rest & ~(1ULL << 63);
+      int now = -1;
+      auto keep = [&](const Child& x, bool must) {
+        const State& s = cur[x.parent];
+        State o;
+        if (!step(s, x.D, x.q, o)) return;
+        const bool extra = over(s, x.q);
+        o.in = 0, o.pd = 0, o.ex = s.ex + extra;
+        Same& c = shape[hashHeights(o.z) ^ ZP[o.pos]];
+        if (!must) {
+          if (c.count >= same) return;
+          for (int k = c.last; k >= 0; k = before[k]) {
+            const State& a = next[k];
+            if (!(~((a.b1 & ~o.b1) | (~(a.b1 ^ o.b1) & (a.b0 | ~o.b0))) & useful)) return;
+          }
+          // (Until 2026-12-28 a position was dropped here if the knight could not get to any group that still has to sink. That looked only at the present levels and forgot the
+          // group in which the knight stands, if that consists of dance squares and h8: the position after every climb. A fifth of the known ways was lost.)
+          if (reach(G, o).second == 99) return;   // a gap in the ladder up to a group that still has to sink
+        }
+        before.push_back(c.last), c.last = next.size(), c.count++;
+        o.sc = s.sc + G.price[x.q] + (extra ? gift : 0) - (x.D && s.z[63 - s.pos] != s.z[s.pos] ? x.D : 0);
+        hist.back().push_back({x.parent, (int16_t)(o.T - s.T), x.q});
+        next.push_back(o);
+      };
+      if (lessons && good >= 0) keep(own, true), now = 0;
+      for (auto& x : v) {
+        if ((int)next.size() >= width) break;
+        if (now == 0 && x.parent == own.parent && x.q == own.q && x.D == own.D) continue;
+        keep(x, false);
+      }
+      if (aim && !lessons && !gone && j + 1 < (int)aim->size()) {
+        for (int i = 0; i < (int)next.size() && now < 0; i++) if (alike(next[i], (*aim)[j + 1])) now = i;
+        if (now < 0) { gone = true; if (lost) *lost = j; }
+      }
+      at = now;
+      swap(cur, next);
+    }
+    return found.size();
+  }
+  static bool alike(const State& a, const State& b) { return a.pos == b.pos && a.b0 == b.b0 && a.b1 == b.b1 && !memcmp(a.z, b.z, sizeof a.z); }
+  void teach(vector<Lesson>& to, const Child& own, int width, u64& r) {
+    if (v.size() < 6) return;
+    vector<pair<float, int>> order(v.size());
+    for (size_t i = 0; i < v.size(); i++) order[i] = {v[i].f, (int)i};
+    sort(order.begin(), order.end());
+    Lesson l;
+    auto put = [&](const Child& x, float weight) {
+      const State& s = cur[x.parent];
+      State o;
+      if (!step(s, x.D, x.q, o)) return;
+      array<int32_t, 66> row;
+      rowsOf(o.z, o.b0, o.b1, x.q, row);
+      l.row.push_back(row), l.weight.push_back(weight);
+      l.known.push_back((s.sc + G.price[x.q] - (x.D && s.z[63 - s.pos] != s.z[s.pos] ? x.D : 0)) / (10 * scale));
+    };
+    put(own, 0);
+    const int n = order.size(), a = min(n, 2 * width), b = min(n, 10 * width) - a, c = n - a - b;
+    auto some = [&](int from, int size, int count) {
+      for (int k = 0; k < count && size > 0; k++) {
+        const Child& x = v[order[from + rng(r) % size].second];
+        if (x.parent == own.parent && x.q == own.q && x.D == own.D) continue;
+        put(x, size / (float)count);
+      }
+    };
+    some(0, a, 12), some(a, b, 8), some(a + b, c, 4);
+    for (int q = 0; q < 64; q++) l.price[q] = q && q < 63 && !(G.dance >> q & 1) ? G.price[q] : 0;
+    to.push_back(move(l));
+  }
+  // a way as text, with the levels of its last wait
+  string text(const Found& f, const vector<string>& prefix) const {
+    vector<Move> m;
+    int i = f.index;
+    for (int l = f.level; l > 0; l--) m.push_back({hist[l][i].w, hist[l][i].q}), i = hist[l][i].parent;
+    reverse(m.begin(), m.end());
+    return prefix[hist[0][i].parent] + (m.empty() ? "" : ", ") + movesText(m) + " +" + to_string(f.w);
+  }
+};

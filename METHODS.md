@@ -141,9 +141,39 @@ What the better network says:
 | One pair of the dance played early, in the middle of the walk (`plans/anypiece.py`) | It costs both groups one level (62 minutes) and saves one wait. With two more waits the bound is 10,438. Two of four exchanges are closed. |
 | All dances with hops in one integer program (`plans/anyhop.py`), one more wait | No tour that ends over g8; endings on f8 are open |
 
-**The exact search missed lines.** Its beam over the ways to gather had 8,000 to 24,000 positions. With 250,000 it finds better ones, and the bound for one more wait rises from 10,439.6 to 10,443.5. So
+**The exact search missed lines.** (More than I knew when I wrote this; see the next section.) Its beam over the ways to gather had 8,000 to 24,000 positions. With 250,000 it finds better ones, and the bound for one more wait rises from 10,439.6 to 10,443.5. So
 the trees that ended "without a tour" may have ended too early. They are being made again with a pool of lines from the wide beams (`plans/makepool.py`) and with one more look by a beam of 200,000
 before a branch is given up (`DEEP=200000`).
+
+## A wrong rule in the exact search, and learned beams for both halves of a tour (evening of 2026-12-28)
+
+**Correction.** The beam over the ways to gather (`plans/mergelib.cpp`) dropped every position in which the knight could not reach a group that still has to sink. It looked only at the present
+levels and forgot that the knight's own group may sink first, and that group often consists of dance squares and h8 alone: it does after every climb to f8. A fifth of the known ways were
+invisible to **all** exact searches so far, however wide the beam. So every "closed" and "no tour" of the exact search in the sections above is weaker evidence than it says there.
+
+**A learned order for this beam** (`plans/linebeam.h`). Instead of three guesses, a small network ranks the positions: it sees the height of every square above the board to come, the visits
+left, the group in which each square must end, and the squares where the knight is and must arrive. How often the beam finds a way to the board of a known tour with just the visits that the tour
+used, for ways it had not been trained on:
+
+| Beam | 300 positions | 1,000 | 5,000 |
+|---|---|---|---|
+| guesses, with the wrong rule | 16 % | 37 % | 44 % |
+| learned, with the wrong rule | | 81 % | |
+| **learned, without it** | **97.6 %** | **98.4 %** | **98.8 %** |
+
+**All climbs.** The programs knew 1,950 climbs of the usual kind. `lab/climbways.cpp` (all paths between the waits) and `lab/climbwaits.cpp` (all optional waits on the way), one after the
+other until nothing new came, give 11,520. The paths were complete before; the waits were not.
+
+With both, the question of the night could be asked again: do the tours that lack a single visit have another, legal beginning? For 16,726 later parts of 6,845 such tours (up to six visits too
+many) the answer is no. On legal tours the same test finds a beginning wherever one is known. And renewing the two halves in turn (`plans/pingpong.cpp`) never got below one visit too many.
+
+**Both halves in one linear program** (`plans/twosides.cpp`). A tour through a given board is a way to the board and a walk from it (with its dance) that together visit no square more than
+three times. The linear program mixes whole ways and whole walks and says what a visit of each square is worth. For these prices one learned beam looks for a better way and another for a better
+walk. Best way + best walk + three times all prices is a bound for all tours through the board, as far as the beams find the best ones. Where the bound stays above the record, the search
+branches on how the visits of one square are split. The older program (`plans/merges.py`) mixed the single moves of the walk instead; there a visit costs almost nothing at the start and the
+bounds are far too high. For the board of the record it said 10,391, this one says 10,382.7, and finds the 10,382 itself in 14 seconds.
+
+Both networks learn from the program's own work (`plans/train_sides.py`): for the prices that came up, the best way and the best walk known at the end, next to what a narrow beam would have kept.
 
 ## What comes next
 

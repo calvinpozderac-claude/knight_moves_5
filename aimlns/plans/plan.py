@@ -724,6 +724,7 @@ def connected(M, X, arcs, start, most):
             return bool(parts)
         def conscheck(self, constraints, solution, *_): return {'result': SCIP_RESULT.INFEASIBLE if self.look(solution)[0] else SCIP_RESULT.FEASIBLE}
         def consenfolp(self, *_): return {'result': SCIP_RESULT.CONSADDED if self.cut() else SCIP_RESULT.FEASIBLE}
+        def consenfops(self, *_): return {'result': SCIP_RESULT.INFEASIBLE if self.look(None)[0] else SCIP_RESULT.FEASIBLE}      # when SCIP could not solve a linear program
         def conslock(self, *_): pass
     M.includeConshdlr(Connected(), 'connected', 'no circles', chckpriority=-10, enfopriority=-10, needscons=False)
 

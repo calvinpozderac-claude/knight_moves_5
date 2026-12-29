@@ -6,6 +6,7 @@
 #include "../src/board.h"
 
 #include <random>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -102,6 +103,9 @@ static pair<int, int> reach(const Goal& G, const State& s) {
   return {PC(met), PC(levels)};
 }
 
+#include "linebeam.h"
+static LineNet lineNet;   // see merge_net
+
 extern "C" {
 // mend: see Goal. taken: visits that are not there for the merge (or null). same: how many positions with the same levels and square a layer may keep
 void merge_options(float mend, const int* taken, int same, int open) {
@@ -172,12 +176,29 @@ int merge_beam(unsigned long long dance, const char* starts, const int* ends, in
     prefix.push_back(l);
     hist[0].push_back({(int)prefix.size() - 1, 0, 0});
   }
-  unordered_map<u64, Found> found;
+  // wide beams on several threads: MERGE_THREADS in the environment, for more than 50,000 positions
+  static const int allThreads = getenv("MERGE_THREADS") ? max(1, atoi(getenv("MERGE_THREADS"))) : 1;
+  const int threads = width > 50000 ? allThreads : 1;
+  const auto parallel = [&](auto&& work) {
+    if (threads == 1) return work(0);
+    vector<thread> th;
+    for (int k = 0; k < threads; k++) th.emplace_back([&, k] { work(k); });
+    for (auto& x : th) x.join();
+  };
+  vector<unordered_map<u64, Found>> founds(threads);
+  vector<vector<Child>> parts(threads);
+  vector<u64> dice(threads);
+  for (int k = 0; k < threads; k++) dice[k] = r + 0x9E3779B97F4A7C15ULL * k;
   vector<Child> v;
   for (int j = 0; j < jumps && !cur.empty(); j++) {
     v.clear();
     const int tooMany = max(3, 15 - (int)(.45 * j));  // positions with more groups than this are too late
-    for (int i = 0; i < (int)cur.size(); i++) {
+    parallel([&](int mine) {
+    auto& v = parts[mine];
+    auto& found = founds[mine];
+    u64& r = dice[mine];
+    v.clear();
+    for (int i = mine; i < (int)cur.size(); i += threads) {
       const State& s = cur[i];
       const int p = s.pos, A = s.z[p], O = 63 - p;
       const u64 m = atLevel(s.z, A) & ~(1ULL << O);
@@ -248,6 +269,8 @@ int merge_beam(unsigned long long dance, const char* starts, const int* ends, in
         }
       }
     }
+    });
+    for (auto& x : parts) v.insert(v.end(), x.begin(), x.end());
     if (v.empty()) break;
     {
       vector<Child> part[20], all;
@@ -266,16 +289,24 @@ int merge_beam(unsigned long long dance, const char* starts, const int* ends, in
     }
     // the knight must be able to get to the groups that are left: a second look at the best ones
     vector<State> look(v.size());
+    vector<char> alive(v.size(), 0);
+    parallel([&](int mine) {
+      for (size_t i = mine; i < v.size(); i += threads) {
+        State& o = look[i];
+        auto& x = v[i];
+        if (!step(cur[x.parent], x.D, x.q, o)) continue;
+        o.in = 0, o.ex = o.pd = 0;
+        const auto w = reach(G, o);
+        // Until 2026-12-28 every position was dropped here in which the knight can get to none of the groups that still have to sink. That forgot the knight's own group, which may sink
+        // first (after every climb to f8 it does): a fifth of the known ways was lost.
+        if (w.second == 99) continue;   // a gap in the ladder up to a group that still has to sink
+        x.f += (w.second - w.first) * (w.second <= 3 ? far : far / 4);
+        alive[i] = 1;
+      }
+    });
     size_t n2 = 0;
-    for (auto& x : v) {
-      State& o = look[n2];
-      if (!step(cur[x.parent], x.D, x.q, o)) continue;
-      o.in = 0, o.ex = o.pd = 0;
-      const auto w = reach(G, o);
-      if (!w.first && w.second) continue;
-      x.f += (w.second - w.first) * (w.second <= 3 ? far : far / 4);
-      v[n2++] = x;
-    }
+    for (size_t i = 0; i < v.size(); i++)
+      if (alive[i]) { if (n2 < i) v[n2] = v[i], look[n2] = look[i]; n2++; }
     v.resize(n2);
     vector<int> order(n2);
     for (size_t i = 0; i < n2; i++) order[i] = i;
@@ -287,18 +318,28 @@ int merge_beam(unsigned long long dance, const char* starts, const int* ends, in
     for (int& x : room) x = width / max(1, used);
     next.clear();
     hist.push_back({});
-    unordered_map<u64, int> shape;
-    unordered_set<u64> seen;
-    shape.reserve(width * 2), seen.reserve(width * 2);
+    // Positions with the same levels and the same square: one that has no more visits left on any square than another one there is of no use. Of the others up to
+    // sameShape are kept, the cheapest first (they come in that order).
+    struct Same { int count = 0, last = -1; };
+    unordered_map<u64, Same> shape;
+    vector<int> before;   // the one before with the same levels and square
+    shape.reserve(width * 2), before.reserve(width);
+    const u64 useful = G.rest & ~(1ULL << 63);
     for (int i : order) {
       if ((int)next.size() >= width) break;
       const Child& x = v[i];
       if (room[(int)x.layer] <= 0) continue;
       State& o = look[i];
       const State& s = cur[x.parent];
-      int& c = shape[hashHeights(o.z) ^ ZP[o.pos]];
-      if (c >= sameShape || !seen.insert(hashState(o)).second) continue;
-      c++;
+      Same& c = shape[hashHeights(o.z) ^ ZP[o.pos]];
+      if (c.count >= sameShape) continue;
+      bool worse = false;
+      for (int k = c.last; k >= 0 && !worse; k = before[k]) {
+        const State& a = next[k];
+        worse = !(~((a.b1 & ~o.b1) | (~(a.b1 ^ o.b1) & (a.b0 | ~o.b0))) & useful);
+      }
+      if (worse) continue;
+      before.push_back(c.last), c.last = next.size(), c.count++;
       o.sc = s.sc + G.price[x.q] - (x.D && s.z[63 - s.pos] != s.z[s.pos] ? x.D : 0);
       hist.back().push_back({x.parent, (int16_t)(o.T - s.T), x.q});
       next.push_back(o);
@@ -306,6 +347,13 @@ int merge_beam(unsigned long long dance, const char* starts, const int* ends, in
     }
     swap(cur, next);
   }
+  unordered_map<u64, Found> found;
+  for (auto& f : founds)
+    for (auto& x : f) {
+      const auto it = found.find(x.first);
+      if (it == found.end()) found.insert(x);
+      else if (x.second.cost < it->second.cost) it->second = x.second;
+    }
   vector<pair<float, u64>> order;
   for (auto& x : found) order.push_back({x.second.cost, x.first});
   sort(order.begin(), order.end());

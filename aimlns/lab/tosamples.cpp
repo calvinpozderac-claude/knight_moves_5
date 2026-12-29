@@ -39,6 +39,11 @@ int main(int argc, char** argv) {
       y.flip = at == string::npos ? 0 : strtoull(k.first.c_str() + at + 1, nullptr, 16);
       y.breaks = at == string::npos ? 0 : (int)(strchr(Families::SIGNS, k.first[at]) - Families::SIGNS) + 1;
       y.last = (k.second[1] - '1') * 8 + k.second[0] - 'a', y.pos = b.pos, y.offset = b.up - b.low;
+      if (const size_t p = k.first.find('~'); p != string::npos && k.first.size() >= p + 5) {   // a pair that is played early, the square that waits first in front
+        const int A = (k.first[p + 2] - '1') * 8 + k.first[p + 1] - 'a', B = (k.first[p + 4] - '1') * 8 + k.first[p + 3] - 'a';
+        const bool turned = ((A % 8 + A / 8) & 1) == ((y.last % 8 + y.last / 8) & 1);
+        y.flip = 1ULL << A | 1ULL << B, y.breaks = Sample::PAIRS + 1 + turned;
+      }
       y.y = (v - b.minute - DANCE) / 300;
       out.write((const char*)&y, sizeof y), n++;
     }

@@ -11,6 +11,11 @@ struct Sample {
   u64 squares, flip;  // dance squares; those before a break in the path
   float y;            // (predicted minutes - minutes so far - DANCE) / 300
   uint8_t pos, offset, last, breaks;
+  // A dance with a pair that is played early (families.h, addPairs): breaks is PAIRS + 1, or PAIRS + 2 if the pair stands in the groups the other way round; `flip` has the
+  // two squares and `squares` all 30. The board network sees it without the pair, or with the pair flipped.
+  static const int PAIRS = 100;
+  u64 seenSquares() const { return breaks == PAIRS + 1 ? squares & ~flip : squares; }
+  u64 seenFlip() const { return breaks == PAIRS + 1 ? 0 : flip; }
 };
 
 struct ValueNet {
@@ -162,7 +167,7 @@ struct Trainer {
     double sum = 0;
     int f[ValueNet::INPUTS];
     for (int q = 0; q < n; q++) {
-      ValueNet::inputs(x[q].code, x[q].squares, x[q].flip, x[q].last, x[q].pos, x[q].offset, f);
+      ValueNet::inputs(x[q].code, x[q].seenSquares(), x[q].seenFlip(), x[q].last, x[q].pos, x[q].offset, f);
       float d = net.forward(f, ValueNet::COUNT, h1, h2) - x[q].y;
       sum += d * d;
       d = max(-1.f, min(1.f, d)) / n;
