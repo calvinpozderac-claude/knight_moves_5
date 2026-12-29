@@ -22,10 +22,15 @@ struct Lab2 {
     return r;
   }
   // positions of a walk given as steps (levels to wait, next square); false if some part of it is not a move of walk2.h
-  static bool translate(Walk2& w, const vector<pair<int, int>>& st, int p0, int exchanges, vector<Walk2::Pos>& path) {
+  static bool translate(Walk2& w, const vector<pair<int, int>>& st, int p0, int exchanges, vector<Walk2::Pos>& path, u64 low = 0) {   // low: dance squares that start in the lower group, for open groups
     vector<int> a{p0}, wait;
     for (auto& x : st) wait.push_back(x.first), a.push_back(x.second);
     Walk2::Pos s = begin(w, exchanges);
+    if (w.entryPrice) {
+      bool there = false;
+      for (auto& x : w.starts_(exchanges)) if (x.pos == p0 && !((x.y ^ low) & w.doubled)) { s = x, there = true; break; }
+      if (!there) return false;
+    }
     path.assign(1, s);
     w.acts.clear();
     int k = 0;
@@ -53,7 +58,7 @@ struct Lab2 {
     return false;
   }
   static bool same(const Walk2::Pos& a, const Walk2::Pos& b) {
-    return a.v0 == b.v0 && a.v1 == b.v1 && a.y == b.y && a.pos == b.pos && a.offset == b.offset && a.more == b.more && a.waited == b.waited && a.mids == b.mids && a.stray == b.stray && a.strayAt == b.strayAt && a.lost == b.lost && a.up == b.up;
+    return a.v0 == b.v0 && a.v1 == b.v1 && a.y == b.y && a.pos == b.pos && a.offset == b.offset && a.more == b.more && a.waited == b.waited && a.mids == b.mids && a.stray == b.stray && a.strayAt == b.strayAt && a.lost == b.lost && a.did == b.did && a.late == b.late && a.up == b.up;
   }
   static Rival rival(const Walk2& w, const Walk2::Pos& s, float weight) {
     Rival x;
@@ -65,6 +70,7 @@ struct Lab2 {
   static int follow(Walk2& w, const vector<Walk2::Pos>& path, int width, u64& r, vector<vector<Rival>>* out) {
     const int perWaits = Walk2::alikeFor(width);
     vector<Walk2::Pos> cur{path[0]};
+    if (w.entryPrice) cur = w.starts_(path[0].more);   // open groups: all starts compete
     w.acts.clear();
     int survived = 0;
     bool alive = true;

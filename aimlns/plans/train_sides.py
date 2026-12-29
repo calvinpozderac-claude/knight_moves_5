@@ -10,20 +10,25 @@ import torch
 import torch.nn.functional as F
 
 KNOT = [0., 8., 18., 30., 45., 62.]
+OPEN = [-25., 0., 12., 25., 42., 65.]            # for walks with open groups, where a wait can bring something of its own (kind 4 of the lessons)
 K = len(KNOT)
 
 
 class Ways:
     kind, R, unit, sign = 1, 66, 1., 1.          # a low sum is good
-    per, BASE, PLACES = 25 * 8, 64 * 25 * 8, 64 + 65
+    STEPS = 6                                    # classes of what it costs to arrive on a square
+    per, BASE, PLACES = 25 * 8, 64 * 25 * 8, 64 + 65 + 64 * 6
     MAGIC = 0x4C494E45
     def read(self, fn):
         f = open(fn, 'rb')
         magic, D1, D2, rows = struct.unpack('<4i', f.read(16))
         assert magic == self.MAGIC
         a = np.fromfile(f, np.float32, rows * D1).reshape(rows, D1)
-        if rows == self.BASE + self.PLACES: sq, pl = np.repeat(a[:self.BASE][None], K, 0), a[self.BASE:]          # without prices
-        else: sq, pl = a[:K * self.BASE].reshape(self.BASE, K, D1).transpose(1, 0, 2), a[K * self.BASE:]
+        sq, pl = a[:K * self.BASE].reshape(self.BASE, K, D1).transpose(1, 0, 2).copy(), a[K * self.BASE:]
+        if len(pl) == 129:                       # knew only fixed groups and arrival squares
+            pl = np.concatenate([pl, np.zeros((64 * self.STEPS, D1), np.float32)])
+            s = sq.reshape(K, 64 * 25, 8, D1)
+            for k in range(3, 7): s[:, :, k] = s[:, :, 0 if k & 1 else 1]
         b1, w2, b2, w3, b3 = [np.fromfile(f, np.float32, n) for n in (D1, D1 * D2, D2, D2, 1)]
         return sq.copy(), pl.copy(), b1, w2.reshape(D2, D1), b2, w3, b3
     def write(self, fn, sq, pl, b1, w2, b2, w3, b3):
@@ -34,6 +39,18 @@ class Ways:
 
 
 class Walks:
+    knot = KNOT
+    def open(self, sq):
+        """the first guess for walks with open groups: other knots, and a square where a wait would settle something is like one where nothing more is needed"""
+        new = np.zeros_like(sq)
+        for k, x in enumerate(OPEN):
+            j = max(0, min(K - 2, int(np.searchsorted(self.knot, x, 'right')) - 1))
+            a = min(1., max(0., (x - self.knot[j]) / (self.knot[j + 1] - self.knot[j])))
+            new[k] = (1 - a) * sq[j] + a * sq[j + 1]
+        s = new.reshape(K, 64, 2, 7, 16, -1)     # square, group, type, exchanges to come and visits
+        s[:, :, :, 4], s[:, :, :, 5] = s[:, :, :, 1], s[:, :, :, 3]
+        self.knot = OPEN
+        return new
     kind, R, unit, sign = 2, 44, 1., -1.         # a high sum is good
     T, per, BASE = 14, 14 * 16, 64 * 14 * 16
     PLACES = 64 * 32 + 128
@@ -47,8 +64,9 @@ class Walks:
     def read(self, fn):
         f = open(fn, 'rb')
         magic, n, scale = struct.unpack('<2if', f.read(12))
-        assert magic in (self.MAGIC, self.MAGIC + 1)
+        assert magic in (self.MAGIC, self.MAGIC + 1, self.MAGIC + 2)
         D1, D2 = struct.unpack('<2i', f.read(8)) if magic > self.MAGIC else (64, 16)
+        self.knot = list(struct.unpack('<6f', f.read(24))) if magic == self.MAGIC + 2 else KNOT
         ids = np.fromfile(f, np.uint16, n).astype(int)
         rest = f.read()
         a = np.zeros((self.FREE + K * self.PRICED, D1), np.float32)
@@ -68,9 +86,10 @@ class Walks:
         ids = np.nonzero(np.abs(a).max(1) > 0)[0]
         scale = max(1e-9, float(np.abs(a).max())) / 32000
         with open(fn, 'wb') as f:
-            usual = (len(b1), len(b2)) == (64, 16)
-            f.write(struct.pack('<2if', self.MAGIC + (not usual), len(ids), scale))
-            if not usual: f.write(struct.pack('<2i', len(b1), len(b2)))
+            usual, own = (len(b1), len(b2)) == (64, 16), list(self.knot) != KNOT
+            f.write(struct.pack('<2if', self.MAGIC + (2 if own else 0 if usual else 1), len(ids), scale))
+            if own or not usual: f.write(struct.pack('<2i', len(b1), len(b2)))
+            if own: f.write(struct.pack('<6f', *self.knot))
             f.write(ids.astype(np.uint16).tobytes()), f.write(np.rint(a[ids] / scale).astype(np.int16).tobytes())
             for x in (b1, w2, b2, w3, b3): f.write(np.ascontiguousarray(x, np.float32).tobytes())
 
@@ -79,34 +98,54 @@ def lessons(files, m, most):
     item = np.dtype([('row', np.uint16, m.R), ('known', np.float32), ('weight', np.float32)])
     out = []
     for fn in files:
-        d, at, starts, n = np.fromfile(fn, np.uint8), 0, [], []
+        d, at, starts, n, kinds = np.fromfile(fn, np.uint8), 0, [], [], []
         head = d.data
         while at + 264 <= len(d):
             a, kind = struct.unpack_from('<2i', head, at)
-            assert kind == m.kind, fn
-            if at + 264 + a * item.itemsize > len(d): break
-            starts.append(at), n.append(a)
-            at += 264 + a * item.itemsize
+            assert kind == m.kind or (kind, m.kind) in ((3, 1), (4, 2)), fn
+            top = {3: 328, 4: 520}.get(kind, 264)  # ways have the classes of the arrival squares too, walks with open groups the prices of a visit with such a wait
+            if at + top + a * item.itemsize > len(d): break
+            starts.append(at + top - 264), n.append(a), kinds.append(kind)
+            at += top + a * item.itemsize
         starts, n = np.array(starts), np.array(n)
-        out.append((d, starts, n))
-    N = sum(len(s) for _, s, _ in out)
+        out.append((d, starts, n, np.array(kinds)))
+    N = sum(len(x[1]) for x in out)
     keep = min(1., most / N)
     rng = np.random.default_rng(1)
-    rows, known, weight, price = [], [], [], []
-    for d, starts, n in out:
+    rows, known, weight, price, entry = [], [], [], [], []
+    for d, starts, n, kinds in out:
         pick = rng.random(len(starts)) < keep if keep < 1 else np.ones(len(starts), bool)
-        starts, n = starts[pick], n[pick]
+        starts, n, kinds = starts[pick], n[pick], kinds[pick]
         W = 25
         r, k, w = np.full((len(n), W, m.R), 65535, np.uint16), np.zeros((len(n), W), np.float32), np.zeros((len(n), W), np.float32)
-        p = np.stack([np.frombuffer(d.data, np.float32, 64, s + 8) for s in starts]) if len(starts) else np.zeros((0, 64), np.float32)
+        p = np.zeros((len(starts), 64), np.float32)
+        e = np.full((len(starts), 64), -1, np.int8)
+        g = np.zeros((len(starts), 64 if m.kind == 2 else 0), np.float32)
+        for i, (s, k0) in enumerate(zip(starts, kinds)):
+            s0 = s - {3: 64, 4: 256}.get(k0, 0)    # where the lesson begins
+            p[i] = np.frombuffer(d.data[s0 + 8:s0 + 264].tobytes(), np.float32)
+            if k0 == 3: e[i] = np.frombuffer(d.data[s0 + 264:s0 + 328].tobytes(), np.int8)
+            if k0 == 4: g[i] = np.frombuffer(d.data[s0 + 264:s0 + 520].tobytes(), np.float32)
         for size in np.unique(n):
             i = np.nonzero(n == size)[0]
             s = min(size, W)
             for part in np.array_split(i, max(1, len(i) // 20000)):
                 a = d[starts[part][:, None] + 264 + np.arange(s * item.itemsize)[None]].reshape(-1).view(item).reshape(len(part), s)
                 r[part, :s], k[part, :s], w[part, :s] = a['row'], a['known'], a['weight']
-        rows.append(r), known.append(k), weight.append(w), price.append(p)
-    return [np.concatenate(x) for x in (rows, known, weight, price)]
+        if m.kind == 1:
+            old = kinds != 3                       # a single arrival square: the last number of each row says which
+            at2 = r[old, 0, 65].astype(int) - m.BASE - 64
+            f = np.full((old.sum(), 64), 5, np.int8)
+            f[np.arange(len(f))[at2 < 64], at2[at2 < 64]] = 0
+            f[:, [0, 63]] = -1
+            # dance squares have no price and no class; which ones they are, those lessons do not say: take the first known set without any price
+            sets = np.array([[int(s, 16) >> q & 1 for q in range(64)] for s in ('3f3f3f0f0f030300', '3f3f3f1f07030300', '3f3f3f071f030300', '3f3f1f0f0f070300', '3f3f3f3f03030300', '3f3f3f1717030300')], bool)
+            fits = np.stack([((p[old] == 0) | ~s).all(1) for s in sets], 1)
+            f[sets[fits.argmax(1)]] = -1
+            f[~fits.any(1)] = -1
+            e[old] = f
+        rows.append(r), known.append(k), weight.append(w), price.append(p), entry.append(e if m.kind == 1 else g)
+    return [np.concatenate(x) for x in (rows, known, weight, price, entry)]
 
 
 class Net(torch.nn.Module):
@@ -116,20 +155,27 @@ class Net(torch.nn.Module):
         self.m, D1 = m, len(b1)
         self.table = torch.nn.Parameter(torch.cat([sq.reshape(-1, D1), pl, torch.zeros(1, D1)]))          # the last row stays 0: for places that are not used
         self.b1, self.w2, self.b2, self.w3, self.b3 = (torch.nn.Parameter(x) for x in (b1, w2, b2, w3, b3))
-        self.register_buffer('knot', torch.tensor(KNOT))
-    def forward(self, row, price):
+        self.register_buffer('knot', torch.tensor(getattr(m, 'knot', KNOT)))
+    def forward(self, row, price, entry=None):
         """row: [B, n, R] numbers among the rows of one set of prices (65535: none), price: [B, 64]"""
         m, (B, n, R) = self.m, row.shape
         none, place = row == 65535, (row >= m.BASE) & (row != 65535)
         q = torch.where(none | place, 0, row // m.per)
-        k = torch.clamp(torch.bucketize(price, self.knot[1:-1], right=True), max=K - 2)
-        a = torch.clamp((price - self.knot[k]) / (self.knot[k + 1] - self.knot[k]), 0, 1)
-        k, a = (x[:, None, :].expand(B, n, 64).gather(2, q) for x in (k, a))
+        p = price[:, None, :].expand(B, n, 64).gather(2, q)
+        if m.kind == 2 and entry is not None:       # a wait there would settle an open group: the price with that
+            t7 = row // 16 % 7
+            p = torch.where((t7 == 4) | (t7 == 5), entry[:, None, :].expand(B, n, 64).gather(2, q), p)
+        k = torch.clamp(torch.bucketize(p, self.knot[1:-1], right=True), max=K - 2)
+        a = torch.clamp((p - self.knot[k]) / (self.knot[k + 1] - self.knot[k]), 0, 1)
         last = self.table.shape[0] - 1
         i0 = torch.where(none, last, torch.where(place, K * m.BASE + row - m.BASE, k * m.BASE + row))
         i1 = torch.where(none | place, last, (k + 1) * m.BASE + row)
         a = torch.where(none | place, torch.zeros_like(a), a)
         s = F.embedding_bag(torch.cat([i0, i1], 2).reshape(B * n, 2 * R), self.table, per_sample_weights=torch.cat([1 - a, a], 2).reshape(B * n, 2 * R), mode='sum')
+        if m.kind == 1 and entry is not None:      # the same for all positions of a lesson
+            e = torch.arange(64, device=row.device)[None] * m.STEPS + entry.long()
+            e = torch.where(entry < 0, last, K * m.BASE + 129 + e)
+            s = s + F.embedding_bag(e, self.table, mode='sum')[:, None].expand(B, n, -1).reshape(B * n, -1)
         h = F.relu(s + self.b1)
         h = F.relu(h @ self.w2.T + self.b2)
         return (h @ self.w3 + self.b3).reshape(B, n)
@@ -149,19 +195,21 @@ def main():
     p.add_argument('--rate', type=float, default=2e-3)
     p.add_argument('--most', type=float, default=1.5e6)
     p.add_argument('--size', default='')                     # 128,32: a new network of this size (the search programs are built for one size, see WALKNET_D1 and LINENET_D1)
+    p.add_argument('--open', action='store_true')           # walks: make a network for fixed groups one for open groups
     p.add_argument('--soft', type=float, default=.1)
     p.add_argument('--enough', type=float, default=5)
     a = p.parse_args()
     t0 = time.time()
     m = Ways() if a.kind == 'ways' else Walks()
     dev = 'cuda'
-    row, known, weight, price = lessons(a.files, m, a.most)
+    row, known, weight, price, entry = lessons(a.files, m, a.most)
     N = len(row)
     order = np.random.default_rng(3).permutation(N)
-    row, known, weight, price = (torch.from_numpy(x[order]) for x in (row.astype(np.int32).astype(np.int16 if False else np.int32) if N < 400000 else row, known, weight, price))
-    known, weight, price = known.to(dev), weight.to(dev), price.to(dev)
+    row, known, weight, price, entry = (torch.from_numpy(x[order]) for x in (row, known, weight, price, entry))
+    known, weight, price, entry = known.to(dev), weight.to(dev), price.to(dev), entry.to(dev)
     hold = min(15000, N // 15)
     parts = m.read(a.net)
+    if a.open: parts = m.open(parts[0]), *parts[1:]
     if a.size:
         D1, D2 = map(int, a.size.split(','))
         g = np.random.default_rng(5)
@@ -170,7 +218,7 @@ def main():
         if m.kind == 2: m.plain = np.zeros((m.BASE, D1), np.float32)
     net = Net(m, parts).to(dev)
     get = lambda i: row[i.cpu()].to(dev, non_blocking=True).to(torch.int64)
-    def score(i): return (known[i] + net(get(i), price[i])) * m.sign             # low is good
+    def score(i): return (known[i] + net(get(i), price[i], entry[i])) * m.sign             # low is good
     @torch.no_grad()
     def test():
         rank, up = [], []

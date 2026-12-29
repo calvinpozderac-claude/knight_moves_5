@@ -12,20 +12,25 @@
 #define LINENET_D2 16
 #endif
 struct LineNet {
-  static const int D1 = LINENET_D1, D2 = LINENET_D2, HEIGHTS = 25, SLOTS = 8, CLASSES = 6, SQUARES = 64 * HEIGHTS * SLOTS * CLASSES, ROWS = SQUARES + 64 + 65;
+  static const int D1 = LINENET_D1, D2 = LINENET_D2, HEIGHTS = 25, SLOTS = 8, CLASSES = 6, SQUARES = 64 * HEIGHTS * SLOTS * CLASSES, STEPS = 6, ROWS = SQUARES + 64 + 65 + 64 * STEPS;
   vector<float> rows = vector<float>((size_t)ROWS * D1);
   float b1[D1] = {}, w2[D2][D1] = {}, b2[D2] = {}, w3[D2] = {}, b3 = 0;
   alignas(64) float byColumn[D1][D2];
   bool ready = false;
   void finish() { for (int j = 0; j < D2; j++) for (int i = 0; i < D1; i++) byColumn[i][j] = w2[j][i]; ready = true; }
-  // slot: a dance square: 0 must end low, 1 up, 2 may end anywhere; another square: visits left, + 4 if it must end in the upper group
+  // slot: a dance square: see danceSlot; another square: visits left, + 4 if it must end in the upper group
   // There is a set of rows for each price in KNOT; `mixed` makes the rows for given prices (those of the two next knots in the right proportion), and `row` is a number among those.
-  static const int BASE = 64 * HEIGHTS * SLOTS, MIXED = BASE + 64 + 65;
+  static const int BASE = 64 * HEIGHTS * SLOTS, MIXED = BASE + 64 + 65 + 64 * STEPS;
+  // Slot of a dance square, by how much more it costs if it ends up in the upper group than in the lower one: 0 must go down, 1 up, 5 and 6 should, 3 and 4 rather should, 2 all the same
+  static int danceSlot(float more) { return more >= 100 ? 0 : more <= -100 ? 1 : more >= 30 ? 5 : more <= -30 ? 6 : more >= 8 ? 3 : more <= -8 ? 4 : 2; }
+  // what it costs to arrive on a square rather than on the best one, in STEPS classes
+  static int entryClass(float more) { return more < 5 ? 0 : more < 15 ? 1 : more < 35 ? 2 : more < 70 ? 3 : more < 140 ? 4 : 5; }
+  static int entryRow(int q, int c) { return BASE + 64 + 65 + q * STEPS + c; }
   static constexpr float KNOT[CLASSES] = {0, 8, 18, 30, 45, 62};
   static int row(int q, int y, int slot) { return (q * HEIGHTS + max(0, min(HEIGHTS - 1, y))) * SLOTS + slot; }
   void mixed(const float* price, u64 squares, vector<float>& to) const {   // squares: those that have a price
     to.resize((size_t)MIXED * D1);
-    memcpy(&to[(size_t)BASE * D1], &rows[(size_t)SQUARES * D1], (size_t)(64 + 65) * D1 * sizeof(float));
+    memcpy(&to[(size_t)BASE * D1], &rows[(size_t)SQUARES * D1], (size_t)(MIXED - BASE) * D1 * sizeof(float));
     for (int q = 0; q < 64; q++) {
       const float p = squares >> q & 1 ? price[q] : 0;
       int k = 0;
@@ -38,6 +43,10 @@ struct LineNet {
       }
     }
   }
+  static void sub(float* a, const vector<float>& from, int r) {
+    const float* x = &from[(size_t)r * D1];
+    for (int k = 0; k < D1; k += 16) _mm512_storeu_ps(a + k, _mm512_sub_ps(_mm512_loadu_ps(a + k), _mm512_loadu_ps(x + k)));
+  }
   static void add(float* a, const vector<float>& from, int r) {
     const float* x = &from[(size_t)r * D1];
     for (int k = 0; k < D1; k += 16) _mm512_storeu_ps(a + k, _mm512_add_ps(_mm512_loadu_ps(a + k), _mm512_loadu_ps(x + k)));
@@ -48,12 +57,12 @@ struct LineNet {
   bool load(const string& fn) {
     ifstream f(fn, ios::binary);
     int32_t head[4];
-    const int before = 64 * HEIGHTS * SLOTS;   // networks without prices
-    if (!f.read((char*)head, sizeof head) || head[0] != 0x4C494E45 || head[1] > D1 || head[2] > D2 || (head[3] != ROWS && head[3] != before + 64 + 65)) return false;
+    const int before = 64 * HEIGHTS * SLOTS, fixed = SQUARES + 64 + 65;   // networks without prices; networks that know only fixed groups and arrival squares
+    if (!f.read((char*)head, sizeof head) || head[0] != 0x4C494E45 || head[1] > D1 || head[2] > D2 || (head[3] != ROWS && head[3] != fixed && head[3] != before + 64 + 65)) return false;
     auto get = [&](void* x, size_t n) { return (bool)f.read((char*)x, n); };
     bool ok = true;
     const int A = head[1], B = head[2];
-    if (head[3] == ROWS) for (int r = 0; r < ROWS && ok; r++) ok = get(&rows[(size_t)r * D1], A * 4);
+    if (head[3] == ROWS || head[3] == fixed) for (int r = 0; r < head[3] && ok; r++) ok = get(&rows[(size_t)r * D1], A * 4);
     else if (A != D1) return false;
     else {
       vector<float> old((size_t)head[3] * D1);
@@ -61,6 +70,9 @@ struct LineNet {
       for (int r = 0; r < before; r++) for (int c = 0; c < CLASSES; c++) memcpy(&rows[(size_t)(r * CLASSES + c) * D1], &old[(size_t)r * D1], D1 * 4);
       memcpy(&rows[(size_t)SQUARES * D1], &old[(size_t)before * D1], (size_t)129 * D1 * 4);
     }
+    if (head[3] == fixed)   // a first guess for the dance squares that only should go somewhere
+      for (int q = 0; q < 64; q++) for (int y = 0; y < HEIGHTS; y++) for (int c = 0; c < CLASSES; c++) for (int s = 3; s < 7; s++)
+        memcpy(&rows[(size_t)(((q * HEIGHTS + y) * SLOTS + s) * CLASSES + c) * D1], &rows[(size_t)(((q * HEIGHTS + y) * SLOTS + (s & 1 ? 0 : 1)) * CLASSES + c) * D1], D1 * 4);
     fill(b1, b1 + D1, -1.f), fill(&w2[0][0], &w2[0][0] + D1 * D2, 0.f), fill(b2, b2 + D2, 0.f), fill(w3, w3 + D2, 0.f);
     ok = ok && get(b1, A * 4);
     for (int j = 0; j < B; j++) ok = ok && get(w2[j], A * 4);
@@ -79,13 +91,13 @@ struct LineNet {
 
 struct LineBeam {
   struct Back { int parent; int16_t w; int8_t q; };
-  struct Child { float f; int parent; int16_t D; int8_t q; };
-  struct Found { float cost; int level, index, w, gain, end; u64 low, b0, b1; };
+  struct Child { float f; int parent; int16_t D; int8_t q; int sum = -1; };   // sum: where the sum of the network's rows for the position (without the knight) is kept
+  struct Found { float cost; int level, index, w, gain, end; u64 low, b0, b1; int T, away; };   // away: height of the loose points
   struct Lesson {   // the good position first
-    vector<array<int32_t, 66>> row; vector<float> known, weight; array<float, 64> price;
+    vector<array<int32_t, 66>> row; vector<float> known, weight; array<float, 64> price; array<int8_t, 64> entry;
     void write(ostream& f) const {   // for plans/train_sides.py
-      const int32_t head[2] = {(int32_t)row.size(), 1};
-      f.write((const char*)head, 8), f.write((const char*)price.data(), 256);
+      const int32_t head[2] = {(int32_t)row.size(), 3};
+      f.write((const char*)head, 8), f.write((const char*)price.data(), 256), f.write((const char*)entry.data(), 64);
       for (size_t i = 0; i < row.size(); i++) {
         uint16_t r[66];
         for (int k = 0; k < 66; k++) r[k] = row[i][k];
@@ -102,28 +114,43 @@ struct LineBeam {
   // Visits that the later part of the tour needs. With `gift` they may be used all the same: every visit too many costs so much, at most `mostGifts` of them (State::ex counts
   // them). Without it the starts must have them taken off already.
   int taken[64] = {};
+  // Points off the dance that may stay behind (not in G.rest): the network sees them as points that have arrived. How high they stay counts, because a point that sinks with a group
+  // makes every wait of that group a minute longer.
+  u64 loose = 0;
+  bool someone = false;   // true: somebody else will bring the loose points to their places, and their heights do not count (for a bound over all places)
+  int looseHeight(const int16_t* z) const { if (someone) return 0; int r = 0; for (u64 t = loose; t; t &= t - 1) r += z[__builtin_ctzll(t)]; return r; }
+  int rowAt(int q, int z, u64 b0, u64 b1) const { return loose >> q & 1 ? LineNet::row(q, G.up - G.low, 4 + (slot(q, b0, b1) & 3)) : LineNet::row(q, z - G.low, slot(q, b0, b1)); }
   float gift = 0;
   int mostGifts = 0;
   float scale = 1;     // of what the network says; it was trained with 1.5 minutes per visit
   bool sharp = true;   // false: the guesses of mergelib.cpp decide, for the first lessons
+  vector<float> sums, sumsNow;     // of the positions of this layer, D1 numbers each / of those that come after them
   vector<vector<Back>> hist;
   vector<State> cur, next, look;
   vector<Child> v;
   unordered_map<u64, Found> found;
 
   void begin() {
-    for (int q = 0; q < 64; q++) target[q] = !(G.dance >> q & 1) ? (G.end[q] == G.up ? 4 : 0) : G.label[q][0] >= 100 ? 0 : G.label[q][1] >= 100 ? 1 : 2;
+    for (int q = 0; q < 64; q++) target[q] = !(G.dance >> q & 1) ? (G.end[q] == G.up ? 4 : 0) : LineNet::danceSlot(G.label[q][0] - G.label[q][1]);
     if (net) net->mixed(G.price, ~G.dance & ~(1ULL << 63) & ~1ULL, table);
-    int n = 0;
+    // the best square to arrive on, and what the others cost more
+    float least = 1e9f;
     entryAt = 64;
-    for (int q = 0; q < 64; q++) if (G.entry[q] < 1e8f) n++, entryAt = q;
-    if (n != 1) entryAt = 64;
+    for (int q = 0; q < 64; q++) if (G.entry[q] < least) least = G.entry[q], entryAt = q;
+    for (int q = 0; q < 64; q++) entryStep[q] = G.dance >> q & 1 || !q || q == 63 ? -1 : LineNet::entryClass(G.entry[q] - least);
+    if (net) {
+      memcpy(constant, net->b1, sizeof net->b1);
+      LineNet::add(constant, table, LineNet::BASE + 64 + entryAt);
+      for (int q = 0; q < 64; q++) if (entryStep[q] >= 0) LineNet::add(constant, table, LineNet::entryRow(q, entryStep[q]));
+    }
   }
+  int8_t entryStep[64];
+  float constant[LineNet::D1];   // of the network's first layer: what is the same for all positions of this problem
   int slot(int q, u64 b0, u64 b1) const { return target[q] + (G.dance >> q & 1 ? 0 : max(0, (int)(b0 >> q & 1) + 2 * (int)(b1 >> q & 1) - (gift > 0 ? taken[q] : 0))); }
   bool over(const State& s, int q) const { return gift > 0 && visitsLeft(s, q) <= taken[q]; }   // is one more visit of q one too many?
   // rows of the position after a wait (heights z, visits b0, b1) with the knight on q
   void rowsOf(const int16_t* z, u64 b0, u64 b1, int q, array<int32_t, 66>& r) const {
-    for (int i = 0; i < 64; i++) r[i] = LineNet::row(i, z[i] - G.low, slot(i, b0, b1));
+    for (int i = 0; i < 64; i++) r[i] = rowAt(i, z[i], b0, b1);
     r[64] = LineNet::BASE + q, r[65] = LineNet::BASE + 64 + entryAt;
   }
   // starts: positions after the climbs, `sc` is what their visits cost less what their waits have gained. aim: a known way to follow, for lessons (or null). Returns the
@@ -136,6 +163,15 @@ struct LineBeam {
     cur = starts, found.clear(), hist.assign(1, {});
     for (int i = 0; i < (int)cur.size(); i++) hist[0].push_back({i, 0, 0});
     if (lost) *lost = -1;
+    const bool ranked = net && sharp;
+    if (ranked) {
+      sumsNow.resize(cur.size() * LineNet::D1);
+      for (size_t i = 0; i < cur.size(); i++) {
+        float* a = &sumsNow[i * LineNet::D1];
+        memcpy(a, constant, sizeof constant);
+        for (int q = 0; q < 64; q++) LineNet::add(a, table, rowAt(q, cur[i].z[q], cur[i].b0, cur[i].b1));
+      }
+    }
     int at = -1;   // the known way in the beam
     if (aim) {
       for (int i = 0; i < (int)cur.size() && at < 0; i++) if (alike(cur[i], (*aim)[0])) at = i;
@@ -143,7 +179,7 @@ struct LineBeam {
     }
     bool gone = false;
     for (int j = 0; j < jumps && !cur.empty(); j++) {
-      v.clear();
+      v.clear(), sums.clear();
       const int tooMany = max(3, 15 - (int)(.45 * j));
       int good = -1;
       for (int i = 0; i < (int)cur.size(); i++) {
@@ -157,11 +193,32 @@ struct LineBeam {
         for (u64 t = with; t; t &= t - 1) { const int q = __builtin_ctzll(t); deepest = min(deepest, A - G.end[q]), goal = max(goal, G.end[q]); }
         deepest = min(deepest, 62);
         Judged known[64];
-        float base[64][LineNet::D1];
-        bool have[64] = {}, summed[64] = {};
+        bool have[64] = {};
+        int summed[64];
+        memset(summed, -1, sizeof summed);
         alignas(64) int16_t z[64];
         u64 b0 = s.b0, b1 = s.b1;
         useVisit(b0, b1, p);
+        // the sum after a wait of D levels: from that of the position itself, with the rows of the squares that change
+        auto sumOf = [&](int D) -> int {
+          if (summed[D] >= 0) return summed[D];
+          const int at2 = summed[D] = sums.size() / LineNet::D1;
+          sums.resize(sums.size() + LineNet::D1);
+          float* a = &sums[(size_t)at2 * LineNet::D1];
+          const u64 changed = D ? m | 1ULL << p | (level ? 0 : 1ULL << O) : 1ULL << p;
+          if (2 * PC(changed) < 64) {
+            memcpy(a, &sumsNow[(size_t)i * LineNet::D1], LineNet::D1 * sizeof(float));
+            for (u64 t = changed; t; t &= t - 1) {
+              const int q = __builtin_ctzll(t), now = m >> q & 1 ? s.z[q] - D : q == O && !level ? s.z[q] + D : s.z[q];
+              const int r0 = rowAt(q, s.z[q], s.b0, s.b1), r1 = rowAt(q, now, b0, b1);
+              if (r0 != r1) LineNet::sub(a, table, r0), LineNet::add(a, table, r1);
+            }
+          } else {
+            memcpy(a, constant, sizeof constant);
+            for (int q = 0; q < 64; q++) LineNet::add(a, table, rowAt(q, m >> q & 1 ? s.z[q] - D : q == O && !level && D ? s.z[q] + D : s.z[q], b0, b1));
+          }
+          return at2;
+        };
         const auto level_ = [&](int D) {
           memcpy(z, s.z, sizeof z);
           if (D) {
@@ -176,13 +233,13 @@ struct LineBeam {
           known[D] = judge(G, z);
           if (!D || !known[D].ok || !known[D].done) return known[D];
           known[D].ok = false;   // the board
-          float cost = s.sc + G.entry[p] - (level ? 0 : D);
+          float cost = s.sc + G.entry[p] - (level ? 0 : D) + (loose ? looseHeight(z) : 0);
           u64 lowSet = 0;
           int sum = 0;
           for (u64 t = G.dance; t; t &= t - 1) { const int q = __builtin_ctzll(t); if (z[q] == G.low) lowSet |= 1ULL << q; cost += G.label[q][z[q] == G.low]; }
           if (G.dance >> p & 1 || G.entry[p] >= 1e8f || cost > limit) return known[D];
           for (int q = 0; q < 64; q++) sum += z[q];
-          const Found x{cost, j, i, D, s.T + n * D - first + sum, p, lowSet, s.b0, s.b1};
+          const Found x{cost, j, i, D, s.T + n * D - first + sum, p, lowSet, s.b0, s.b1, s.T + n * D, loose ? looseHeight(z) : 0};
           u64 h = (lowSet * 0x9E3779B97F4A7C15ULL) ^ (u64)(p * 1000 + x.gain) * 0xC2B2AE3D27D4EB4FULL;
           h = (h ^ s.b0) * 0xBF58476D1CE4E5B9ULL, h = (h ^ h >> 31 ^ s.b1) * 0x94D049BB133111EBULL;
           const auto it = found.find(h);
@@ -202,21 +259,17 @@ struct LineBeam {
             const Judged& x = after(D);
             if (!x.ok || x.groups > tooMany) return;
             float f = s.sc + G.price[q] + (extra ? gift : 0) - (D && !level ? D : 0);
-            if (net && sharp) {
-              float* a = base[D];
-              if (!summed[D]) {
-                summed[D] = true, level_(D);
-                memcpy(a, net->b1, sizeof net->b1);
-                for (int i2 = 0; i2 < 64; i2++) LineNet::add(a, table, LineNet::row(i2, z[i2] - G.low, slot(i2, b0, b1)));
-                LineNet::add(a, table, LineNet::BASE + 64 + entryAt);
-              }
+            if (loose && !someone) f += looseHeight(s.z) - (D ? D * PC(m & loose) : 0) + (D && !level && loose >> O & 1 ? D : 0);
+            int sumAt = -1;
+            if (ranked) {
+              sumAt = sumOf(D);
               float y[LineNet::D1];
-              memcpy(y, a, sizeof y);
+              memcpy(y, &sums[(size_t)sumAt * LineNet::D1], sizeof y);
               LineNet::add(y, table, LineNet::BASE + q);
               f += 10 * scale * net->out(y);
             } else f += x.h + G.perWait * 0;
             if (noise > 0) f += noise * (float)((rng(r) >> 40) * (1.0 / (1 << 24)));
-            v.push_back({f, i, (int16_t)D, (int8_t)q});
+            v.push_back({f, i, (int16_t)D, (int8_t)q, sumAt});
           };
           if (s.z[q] == A) {
             if (k) continue;
@@ -246,6 +299,8 @@ struct LineBeam {
       shape.reserve(width * 2), before.reserve(width);
       const u64 useful = G.rest & ~(1ULL << 63);
       int now = -1;
+      vector<int> from;
+      from.reserve(width + 1);
       auto keep = [&](const Child& x, bool must) {
         const State& s = cur[x.parent];
         State o;
@@ -266,7 +321,7 @@ struct LineBeam {
         before.push_back(c.last), c.last = next.size(), c.count++;
         o.sc = s.sc + G.price[x.q] + (extra ? gift : 0) - (x.D && s.z[63 - s.pos] != s.z[s.pos] ? x.D : 0);
         hist.back().push_back({x.parent, (int16_t)(o.T - s.T), x.q});
-        next.push_back(o);
+        next.push_back(o), from.push_back(x.sum);
       };
       if (lessons && good >= 0) keep(own, true), now = 0;
       for (auto& x : v) {
@@ -279,6 +334,10 @@ struct LineBeam {
         if (now < 0) { gone = true; if (lost) *lost = j; }
       }
       at = now;
+      if (ranked) {
+        sumsNow.resize(next.size() * LineNet::D1);
+        for (size_t i = 0; i < next.size(); i++) memcpy(&sumsNow[i * LineNet::D1], &sums[(size_t)from[i] * LineNet::D1], LineNet::D1 * sizeof(float));
+      }
       swap(cur, next);
     }
     return found.size();
@@ -297,7 +356,7 @@ struct LineBeam {
       array<int32_t, 66> row;
       rowsOf(o.z, o.b0, o.b1, x.q, row);
       l.row.push_back(row), l.weight.push_back(weight);
-      l.known.push_back((s.sc + G.price[x.q] - (x.D && s.z[63 - s.pos] != s.z[s.pos] ? x.D : 0)) / (10 * scale));
+      l.known.push_back((s.sc + G.price[x.q] - (x.D && s.z[63 - s.pos] != s.z[s.pos] ? x.D : 0) + (loose ? looseHeight(o.z) : 0)) / (10 * scale));
     };
     put(own, 0);
     const int n = order.size(), a = min(n, 2 * width), b = min(n, 10 * width) - a, c = n - a - b;
@@ -310,6 +369,7 @@ struct LineBeam {
     };
     some(0, a, 12), some(a, b, 8), some(a + b, c, 4);
     for (int q = 0; q < 64; q++) l.price[q] = q && q < 63 && !(G.dance >> q & 1) ? G.price[q] : 0;
+    for (int q = 0; q < 64; q++) l.entry[q] = entryStep[q];
     to.push_back(move(l));
   }
   // a way as text, with the levels of its last wait

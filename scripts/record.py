@@ -6,7 +6,7 @@
 """
 import glob, os, re, subprocess, sys, time
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-WHERE = {'runs/ge/*/best.txt': 'the general search (general/evolve)', 'runs/plans/*/best.txt': 'the exact search over merges (aimlns/plans/merges.py)',
+WHERE = {'runs/plans/ts/best.txt': 'one linear program over whole ways and whole walks (aimlns/plans/twosides.cpp)', 'runs/ge/*/best.txt': 'the general search (general/evolve)', 'runs/plans/*/best.txt': 'the exact search over merges (aimlns/plans/merges.py)',
          'runs/cb/*/best.txt': 'aimlns boards', 'runs/cb/*/*.best.txt': 'aimlns boards'}
 MOVE = r'\((\d+), ([a-h][1-8])\)'
 

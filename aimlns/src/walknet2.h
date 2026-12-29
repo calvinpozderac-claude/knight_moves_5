@@ -13,22 +13,27 @@ struct WalkNet2 {
   // For searches in which every visit has its price (plans/twosides.cpp) there are more sets of rows, one for each price in KNOT, for up to one exchange. `mixed` makes the rows
   // for given prices: those of the two next knots, in the right proportion.
   static const int CLASSES = 6, PRICED = 64 * TYPES * 2 * 4, ROWS = FREE + CLASSES * PRICED;
-  static constexpr float KNOT[CLASSES] = {0, 8, 18, 30, 45, 62};
-  static float between(float p, int& k) {   // p lies so far on the way from knot k to the next one
+  float KNOT[CLASSES] = {0, 8, 18, 30, 45, 62};   // files may have others
+  float between(float p, int& k) const {   // p lies so far on the way from knot k to the next one
     for (k = 0; k < CLASSES - 2 && p >= KNOT[k + 1]; k++);
     return max(0.f, min(1.f, (p - KNOT[k]) / (KNOT[k + 1] - KNOT[k])));
   }
-  void mixed(const float* price, u64 squares, vector<float>& to) const {
+  // with: prices for the types 4 and 5 (a visit with a wait that settles an open group, see walk2.h)
+  void mixed(const float* price, u64 squares, vector<float>& to, const float* with = nullptr) const {
     if (to.size() != (size_t)FREE * D1) to.assign((size_t)FREE * D1, 0);
     memcpy(&to[(size_t)SQUARES * D1], &rows[(size_t)SQUARES * D1], (size_t)(FREE - SQUARES) * D1 * sizeof(float));
     for (u64 s = squares; s; s &= s - 1) {
       const int q = __builtin_ctzll(s);
       int k;
-      const float b = between(price[q], k), a = 1 - b;
-      for (int t = 0; t < TYPES; t++) for (int more = 0; more < 2; more++) for (int v = 0; v < 4; v++) {
+      float b = between(price[q], k), a = 1 - b;
+      const int k0 = k;
+      const float b0 = b;
+      for (int t = 0; t < TYPES; t++, k = k0, b = b0, a = 1 - b) for (int more = 0; more < 2; more++) for (int v = 0; v < 4; v++) {
+        if (with && (t % 7 == 4 || t % 7 == 5)) b = between(with[q], k), a = 1 - b;
         const float *x = &rows[(size_t)row(q, t, v, more, k + 1) * D1], *y = &rows[(size_t)row(q, t, v, more, k + 2) * D1];
         float* z = &to[(size_t)row(q, t, v, more) * D1];
         for (int i = 0; i < D1; i++) z[i] = a * x[i] + b * y[i];
+        memcpy(&to[(size_t)row(q, t, v, more + 2) * D1], z, D1 * sizeof(float));   // two exchanges more: nothing else is known about them
       }
     }
   }
@@ -70,8 +75,9 @@ struct WalkNet2 {
   bool load(const string& fn) {
     ifstream f(fn, ios::binary); int32_t head[2]; float scale; auto get = [&](void* x, size_t n) { return (bool)f.read((char*)x, n); };
     int32_t size[2] = {64, 16};
-    if (!get(head, 8) || (head[0] != MAGIC && head[0] != MAGIC + 1) || head[1] < 0 || head[1] > ROWS || !get(&scale, 4)) return false;
-    if (head[0] == MAGIC + 1 && !get(size, 8)) return false;
+    if (!get(head, 8) || (head[0] != MAGIC && head[0] != MAGIC + 1 && head[0] != MAGIC + 2) || head[1] < 0 || head[1] > ROWS || !get(&scale, 4)) return false;
+    if (head[0] >= MAGIC + 1 && !get(size, 8)) return false;
+    if (head[0] == MAGIC + 2 && !get(KNOT, sizeof KNOT)) return false;
     const int A = size[0], B = size[1];
     if (A > D1 || B > D2) return false;
     vector<uint16_t> id(head[1]); if (!get(id.data(), id.size() * 2)) return false;

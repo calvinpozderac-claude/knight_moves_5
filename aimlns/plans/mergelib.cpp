@@ -70,7 +70,7 @@ static Judged judge(const Goal& G, const int16_t* z) {
 
 // How many of the groups that still have to sink can the knight reach at the present levels, and how many are there?
 static pair<int, int> reach(const Goal& G, const State& s) {
-  const u64 can = (s.b0 | s.b1) & G.rest & ~(1ULL << 63);
+  const u64 can = (s.b0 | s.b1) & ~G.dance & ~(1ULL << 63);
   u64 seen = 1ULL << s.pos, front = seen;
   while (front) {
     u64 next = 0;

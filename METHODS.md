@@ -175,12 +175,46 @@ bounds are far too high. For the board of the record it said 10,391, this one sa
 
 Both networks learn from the program's own work (`plans/train_sides.py`): for the prices that came up, the best way and the best walk known at the end, next to what a narrow beam would have kept.
 
+## All boards of a pattern at once (night of 2026-12-29)
+
+A board fixes the groups of all 64 points. Boards that differ only in the groups of the 30 dance squares, or in the square where way and walk meet, are different boards for `twosides.cpp`, and there are
+far too many of them. `plans/patterns.cpp` leaves both open: a **pattern** says only in which group the 33 points off the dance stand, and the linear program makes way and walk agree on the rest.
+
+- Those points can only be split by their **starting level**: points of the same level stay together, because nobody waits opposite them before the walk (that would be a dance square). Only b1, g8 and
+  c1 are exceptions. So there are 2^15 x 8 patterns in all.
+- Every tour that has gathered its points by then passes the levels -7/-8, so those levels are enough.
+- In the walk, a wait lifts the opposite point from the lower group to the upper one. So the first group of a dance square follows from whether, and before or after the exchange, the walk waits opposite it. The
+  walk beam keeps that open and pays or gets the price of the group when it decides.
+- Branches: how the visits of a square are split, the group of a dance square, the meeting square. The branch is taken that costs both sides most, by the columns known at the time.
+
+**The best pattern** (`ULLUUULULLLLLLL LLU`, all known tours from 10,373 to 10,382 belong to it): bound 10,497 at the root. After 1,445 nodes, 47 minutes on 13 threads, the tree was finished. It had
+found the record, **10,382, from nothing, as the longest tour of this pattern**. 34 known tours of 10,381 and 10,382 minutes were used only as a test of that run: one branch out of 1,445 was given up although
+one of them was in it (its bound was 1.2 minutes too low).
+
+**The other patterns are open.** A first map of 18,487 patterns said that only seven others can have a tour above the record, and their trees closed within minutes. That map was wrong: for 17,000 patterns the
+beam had found no way at all, and in a sample of 100 of those a third do have ways, six with bounds above the record. The networks knew only patterns like the best one. What has changed since:
+- several networks judge together (one alone put a pattern 50 minutes too low that another one knew better), and the old guesses give a second opinion when no network finds a way;
+- the best halves of every pattern are kept on disk, and each run begins with all of them;
+- a pattern is given up only after 25 rounds with varied prices, or with a margin of 100 minutes.
+
+With that, about 20 patterns are alive, all within a few levels of the best one, with mixtures up to 10,475 minutes (for example `ULLLUULULLLLLLL`, where the longest known tour has only 10,298). Their trees are
+running. The rest of the map (about 850 patterns, so far without another one above the record) comes after that.
+
+**Other dance squares.** Only 112 sets of dance squares leave alone the squares that every climb of the usual kind needs. A quick look at all of them (30 seconds each, four patterns): besides the usual set
+only `3f3f3f071f030300` (e4 instead of d5) and `3f3f3f1f07030300` (e5 instead of d4) have bounds clearly above the record, up to 10,440, and `3f3f1f0f0f070300` and `3f3f3f1717030300` are at the limit. They come next.
+
+| Asked of the linear programs on the best boards | Answer |
+|---|---|
+| 672 dances with hops | hardly ever better than the plain ones, no bound rises |
+| walks with three exchanges instead of one | 37 to 235 minutes behind at the same prices |
+| one point left behind for good (400 boards) | all below the record at the first linear program |
+
 ## What comes next
 
-1. **One more wait of each group** (running): the trees with the better pool of gathering lines, first for the board where all tours meet that lack one visit.
-2. **A long run of the general search from nothing** (running): no tours, a random network, 14 hours. If it ends at the same tours, that is independent evidence; if not, it is
-   something new.
-3. **Half levels** in the general search, the one kind of wait it still leaves out. A wait of half a level needs a second visit to be mended, so this is unlikely to pay.
+1. **The trees of the 20 living patterns** of the usual dance squares (running), then the rest of the map.
+2. **The same for the other sets of dance squares** that have bounds above the record.
+3. If all of them close: patterns on lower levels (points gathered later), climbs that use another dance square, and a second run with other networks. Then 10,382 is the maximum of this kind of
+   tour as far as the beams can be trusted, which is no proof, but close to one.
 
 Closed since the morning: climbs without a dance visit or with one of the other colour (none with up to 28 jumps, the usual one has 23).
 

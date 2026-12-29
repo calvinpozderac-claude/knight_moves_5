@@ -48,12 +48,26 @@ struct Walk2 {
     int8_t depth[DEEP];       // of the points below the lower group, 0: joined a group (see deepAt)
     int8_t high;              // levels of the set `above` over the upper group; 0: gathered; -1: it stands between the groups
     int8_t gifts;             // visits bought
+    u64 did, late;            // open groups (see `openGroups`): squares opposite which nothing is open any more; squares where the wait after the exchange settled it
     int8_t after;             // waits since a pair of the dance was played early (families.h, addPairs), and one more; 0: not yet
   };
   static inline float gift = getenv("WALK_GIFT") ? atof(getenv("WALK_GIFT")) : 0;  // price of a visit that is not there, see above
   static inline int mostGifts = getenv("WALK_GIFTS") ? atoi(getenv("WALK_GIFTS")) : 4;
   u64 bonus = 0;    // squares whose last visit is one of those
   const float* visitPrice = nullptr;   // minutes for every visit of a square, to get walks that spare certain squares (plans/join.cpp); then `best` is less these prices
+  // Open groups (plans/patterns.cpp): in which group a dance square stands at the start may be left open. A wait lifts the opposite point from the lower group to the upper one, so with one
+  // exchange a square that must end low needs no wait opposite it if it starts up, and one before the exchange if it starts low; one that must end up needs none (or two) if it starts low,
+  // and one after the exchange if it starts up. `openOpposite`: squares off the dance whose opposite is open; the caller lets those opposites start where no wait is needed. The wait
+  // that settles the other start costs waitPrice (what that start costs the way more).
+  bool openGroups = false;
+  u64 openOpposite = 0, opt1 = 0, opt2 = 0;   // opt1: their opposites must end low, opt2: up
+  const float* waitPrice = nullptr;
+  const float* entryPrice = nullptr;          // the walk may begin on any square with a price below 1e8
+  // Dance squares on which the groups may be exchanged start in both groups, one start for each case. startLow: minutes for a dance square that starts in the lower group.
+  u64 doubled = 0;
+  const float* startLow = nullptr;
+  u64 optional(const Pos& s) const { return (s.more & 1 ? opt1 : opt2) & ~s.did; }
+  // first groups of the open squares after such a walk: those of them that start in the lower group
   bool priced = false;             // then the network's rows for these prices are in
   vector<float> mixedRows;         // here
   void addRow(float* a, int r) const { addTo(a, (priced ? mixedRows.data() : net->rows.data()) + (size_t)r * WalkNet2::D1, WalkNet2::D1); }
@@ -91,7 +105,11 @@ struct Walk2 {
   bool setup(const Families& F, int family, const int16_t* z, int up, int low, int pos, const int* vis, u64 out, float maxLoss, const Families::Family::Pass* keep = nullptr, u64 set = 0) {
     fam = &F.list[family], all = &F, pass = keep;
     priced = visitPrice != nullptr;
-    if (priced && net) net->mixed(visitPrice, ~fam->squares & ~(1ULL << 63), mixedRows);
+    if (priced && net) {
+      float with[64];
+      if (openGroups) for (int i = 0; i < 64; i++) with[i] = visitPrice[i] + (openOpposite >> i & 1 && waitPrice ? waitPrice[i] : 0);
+      net->mixed(visitPrice, ~fam->squares & ~(1ULL << 63), mixedRows, openGroups ? with : nullptr);
+    }
     ready = false, bonus = 0;
     if (z[pos] != up && z[pos] != low) return false;
     H = fam->squares, p0 = pos, offset0 = up - low, start = 0, play = between = 0;
@@ -129,6 +147,7 @@ struct Walk2 {
       if (want >= 0) limited |= 1ULL << (63 - O);
       if (want == 1) top |= 1ULL << (63 - O);
     }
+    opt1 = openGroups ? openOpposite & limited & ~top : 0, opt2 = openGroups ? openOpposite & limited & top : 0;
     half = (PC(play) - 1) / 2.f, sizes[1] = PC(s0.y) - 1 - deepCount / 2, sizes[0] = PC(play) - PC(s0.y) - 1;
     enter = play & (s0.v0 | s0.v1) & ~H & ~(1ULL << 63);
     lone = rev64(~play);
@@ -163,9 +182,22 @@ struct Walk2 {
   double run(int width, u64 seed, int exchanges) {
     best = -1e9, bestAct = -1;
     if (!ready) return best;
+    return search(starts_(exchanges), width, seed);
+  }
+  vector<Pos> starts_(int exchanges) const {
     vector<Pos> cur{s0};
     cur[0].more = exchanges;
-    return search(cur, width, seed);
+    if (!entryPrice) return cur;
+    cur.clear();   // one start for every square, and for both groups of every doubled dance square
+    for (int q = 1; q < 63; q++) if (entryPrice[q] < 1e8f && !(H >> q & 1) && play >> q & 1)
+      for (u64 set = doubled;; set = (set - 1) & doubled) {
+        Pos s = s0;
+        s.more = exchanges, s.pos = q, s.value = -entryPrice[q], s.y = (s.y & ~doubled) | set;
+        if (startLow) for (u64 t = s.y & H; t; t &= t - 1) if (const int o = __builtin_ctzll(t); !(rev64(opt1 | opt2) >> o & 1)) s.value += startLow[o];
+        cur.push_back(s);
+        if (!set) break;
+      }
+    return cur;
   }
   double search(vector<Pos> cur, int width, u64 seed) {
     best = -1e9, bestAct = -1, faulty = -1e9;
@@ -173,11 +205,17 @@ struct Walk2 {
     levels.clear(), acts.clear();
     levels.push_back(cur);
     noiseState = seed * 0x9E3779B97F4A7C15ULL + 88172645463325252ULL;
+    int lastEnd = 0;
     size_t tableSize = 1;
     while (tableSize < (size_t)width * 4) tableSize <<= 1;
     for (int level = 0; level < 48 && !cur.empty(); level++) {
       next.clear();
+      const size_t ends = allEnds ? allEnds->size() : 0;
       for (int i = 0; i < (int)cur.size(); i++) expand(cur[i], i, level);
+      if (priced && allEnds && best > -1e8) {   // with prices a walk does not get better by getting longer and longer
+        if (allEnds->size() > ends) lastEnd = level;
+        if (level > lastEnd + 4) break;
+      }
       order.clear();
       for (int i = 0; i < (int)next.size(); i++) order.push_back({-next[i].score, i});
       const size_t look = min(order.size(), (size_t)width * 12);
@@ -225,6 +263,7 @@ struct Walk2 {
     u64 a, b = 0;
     memcpy(&a, s.depth, 8), memcpy(&b, s.depth + 8, Pos::DEEP - 8);
     h ^= (a * 0x9E3779B97F4A7C15ULL ^ b) * 0xA0761D6478BD642FULL;
+    if (s.did) h ^= s.did * 0xB492B66FBE98F273ULL ^ (s.late >> 7 | s.late << 57) * 0x9AE16A3B2F90404FULL;
     return h ^ h >> 31;
   }
   void choose(const End& e) { bestLevel = e.level, bestIndex = e.index, bestAct = e.act; }  // for steps()
@@ -248,7 +287,7 @@ struct Walk2 {
     vector<pair<int, int>> r;
     int wait = 0;
     auto jump = [&](int q) { r.push_back({wait, q}), wait = 0; };
-    int at = p0;
+    int at = started = startOf(bestLevel, bestIndex);
     for (auto& a : list) {
       for (int k = 0; k < a.n; k++) jump(at = a.q[k]);
       if (a.kind == WAIT) wait++;
@@ -265,6 +304,15 @@ struct Walk2 {
     return r;
   }
 
+  int started = 0;   // square on which the walk of steps() begins
+  const Pos& origin(int level, int index) const { int i = index; for (int l = level; l > 0; l--) i = levels[l][i].parent; return levels[0][i]; }
+  int startOf(int level, int index) const { return origin(level, index).pos; }
+  u64 firstLow(const End& e) const {
+    const Pos& s = levels[e.level][e.index];
+    const u64 open = rev64(opt1 | opt2);
+    return (rev64((opt1 & s.did) | (opt2 & ~s.late)) & open) | (origin(e.level, e.index).y & H & ~open);
+  }
+  const Pos& last(const End& e) const { return levels[e.level][e.index]; }
   struct Losses { float loss, cost0[64]; };
   // what the dance loses with these visits left; lost: squares out of play
   const Losses& losses(u64 v0, u64 v1, u64 lost) {
@@ -360,6 +408,7 @@ struct Walk2 {
     const u64 b = 1ULL << q;
     const int t = (up & b ? 7 : 0) + (alone & b ? 6 : limited & b ? (top & b ? 2 : 0) + ((oppUp & b) != 0) : 4 + ((oppUp & b) != 0));
     const int visits = (int)(s.v0 >> q & 1) + 2 * (int)(s.v1 >> q & 1);
+    if (openGroups && optional(s) & b) return WalkNet2::row(q, (up & b ? 7 : 0) + (s.more & 1 ? 4 : 5), visits, moreRow(s.more));   // a wait here is possible but not needed
     return WalkNet2::row(q, t, max(0, visits - (int)(bonus >> q & 1)), moreRow(s.more));  // the network counts only visits that are there
   }
   int placeOf(const Pos& s) const { return WalkNet2::place(s.pos, s.offset, s.waited, s.mids > 0, moreRow(s.more)); }
@@ -393,7 +442,7 @@ struct Walk2 {
       memcpy(a, turnedSum, sizeof a);
     } else memcpy(a, parentSum, sizeof a);
     const u64 dy = s.y ^ parent.y, up = upper(s), oppUp = rev64(up), alone = loneNow(s) | rev64(deepNow(s)), up1 = upper(from), oppUp1 = rev64(up1), alone1 = loneNow(from) | rev64(deepNow(from));
-    for (u64 d = ((s.v0 ^ parent.v0) | (s.v1 ^ parent.v1) | dy | rev64(dy) | (alone ^ alone1)) & enter; d; d &= d - 1) {
+    for (u64 d = ((s.v0 ^ parent.v0) | (s.v1 ^ parent.v1) | dy | rev64(dy) | (alone ^ alone1) | (s.did ^ parent.did)) & enter; d; d &= d - 1) {
       const int q = __builtin_ctzll(d), r0 = rowOf(from, q, up1, oppUp1, alone1), r1 = rowOf(s, q, up, oppUp, alone);
       if (r0 != r1) subRow(a, r0), addRow(a, r1);
     }
@@ -440,7 +489,7 @@ struct Walk2 {
       const u64 again = ((s.v1 & ~here1) | ((s.v0 | s.v1) & here1 & (s.waited ? s.v1 : ~0ULL)));
       u64 one = 0;  // opposite just one level below: a wait of the lower group moves it up like any other
       if (deep && d == 1) for (int k = 0; k < deepCount; k++) if (s.depth[k] == 1) one |= 1ULL << (63 - deepAt[k]);
-      ok &= alone | ((oppLow | one) & (~twice | (more ? again : 0))) | (deepOpp & ~one & (~limited | ~miss | again));  // below: no change of groups
+      ok &= alone | ((oppLow | one) & (~twice | (more ? again : 0))) | (deepOpp & ~one & (~limited | ~miss | again)) | (openGroups ? optional(s) : 0);  // below: no change of groups
     }
     u64 fetch = 0;  // squares from which the knight can step on the stray
     if (s.stray) {
@@ -470,9 +519,11 @@ struct Walk2 {
     const float mean = half - (PC(deep) + PC(s.lost)) / 2.f;
     u64 swaps = 0, ends = 0;  // squares for an exchange (or from which a dance square for it is one jump away) / for the start of the dance
     u64 swapHere = 0, swapNext = 0;
+    // open groups: dance squares that were assumed to start low, but may just as well have started up (nothing has settled it yet)
+    const u64 canUp = openGroups && more & 1 ? rev64(opt2 & ~s.did) & H & lo : 0;
     if (still && more) {
       swapHere = up & enter & (alone | rev64((s.v0 | s.v1) & in));
-      for (u64 t = H & up & (s.v0 | s.v1); t; t &= t - 1) { const int m = __builtin_ctzll(t); swapNext |= (KNIGHT[m] & up) | ((d == 1 ? STEP2[m] : STEP1[m]) & lo); }
+      for (u64 t = H & (up | canUp) & (s.v0 | s.v1); t; t &= t - 1) { const int m = __builtin_ctzll(t); swapNext |= (KNIGHT[m] & up) | ((d == 1 ? STEP2[m] : STEP1[m]) & lo); }
       swaps = (swapHere | swapNext) & (enter | here1);
     }
     if (still && !more && !deep && (fam->pairA < 0 || s.after > waitsAfter))
@@ -580,7 +631,12 @@ struct Walk2 {
         follow(u, p);
         u.value += mean + ahead(more);
         const bool below = deep >> O & 1;
-        if (alive && !below) u.y ^= 1ULL << O;
+        const bool settles = openGroups && alive && optional(s) >> Q & 1 && up >> O & 1;   // the opposite started in the other group than was assumed; so it stands low now and rises where it was thought to be
+        if (alive && !below && !settles) u.y ^= 1ULL << O;
+        if (openGroups && (opt1 | opt2) >> Q & 1) {
+          u.did |= 1ULL << Q;
+          if (settles) { if (waitPrice) u.value -= waitPrice[Q]; if (opt2 >> Q & 1) u.late |= 1ULL << Q; }
+        }
         u.pos = Q, u.waited = 1, u.offset = 3 - d;
         if (u.after && u.after < 100) u.after++;
         bool between = alive && !below;
@@ -710,10 +766,10 @@ struct Walk2 {
     // after the exchange: status of every opposite, and whether it can still end right
     for (u64 t = onDance ? here1 : found & swaps; t; t &= t - 1) {
       const int at = __builtin_ctzll(t);
-      auto sinkOn = [&](int A, const Pos& c, float cost, const Path& p) {  // the upper group sinks while the knight stands on A
+      auto sinkOn = [&](int A, const Pos& c, float cost, const Path& p, int where = -1) {  // the upper group sinks while the knight stands on A; where: 1 / 0: its opposite is up / low, whatever `up` says
         const int O = 63 - A;
         if ((deep >> O & 1) || !(swapOn >> A & 1)) return;
-        const bool alive = !(alone >> A & 1), above = alive && (up >> O & 1);
+        const bool alive = !(alone >> A & 1), above = alive && (where < 0 ? up >> O & 1 : where);
         const u64 lower = up & ~(above ? 1ULL << O : 0), higher = lo;  // the groups afterwards
         // Can the dance square of this pair still end in the right group? After the fetch it stands in the upper group; given up, it stays in the lower one.
         const int P2 = H >> A & 1 ? O : A;
@@ -774,17 +830,29 @@ struct Walk2 {
         Pos b = s;
         follow(b, *here2);
         sinkOn(at, b, 0, *here2);
+        if (openGroups && more & 1 && (opt1 | opt2) >> at & 1 && !(b.did >> at & 1)) {   // the opposite dance square may have started in the other group
+          const bool was = up >> (63 - at) & 1;
+          b.y ^= 1ULL << (63 - at), b.did |= 1ULL << at;
+          if (opt2 >> at & 1) b.late |= 1ULL << at;
+          if (waitPrice) b.value -= waitPrice[at];
+          sinkOn(at, b, 0, *here2, !was);
+        }
       }
       if (!(swapNext >> at & 1)) continue;
       const Path& p = ways[at].p[0];
       Pos b = s;
       follow(b, p);
-        for (u64 m2 = H & up & (b.v0 | b.v1) & ((up >> at & 1) ? KNIGHT[at] : d == 1 ? STEP2[at] : STEP1[at]); m2; m2 &= m2 - 1) {
+        for (u64 m2 = H & (up | canUp) & (b.v0 | b.v1) & ((up >> at & 1) ? KNIGHT[at] : d == 1 ? STEP2[at] : STEP1[at]); m2; m2 &= m2 - 1) {
           const int m = __builtin_ctzll(m2);
           const float cost = extraLoss(m);
           if (cost > 200) continue;
           Pos c = b;
           useVisit(c.v0, c.v1, m);
+          if (canUp >> m & 1) {   // it started up after all
+            const int q = 63 - m;
+            c.y ^= 1ULL << m, c.did |= 1ULL << q, c.late |= 1ULL << q;
+            if (waitPrice) c.value -= waitPrice[q];
+          }
           sinkOn(m, c, cost, p);
         }
     }
