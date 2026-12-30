@@ -277,13 +277,32 @@ Three faults came to light on the way:
 
 What the bounds say now, for tours with one more wait of each group ("class 1", 10,418 minutes and more):
 - **Boards of near misses**: the first 157 of 541 have been looked at again, those with the longest tours first. The linear program reaches 10,433 at most, and every one of them is closed after 1 to 5 nodes. The twelve best ones with hops: 10,435 (one 10,460), closed as well.
-- **The best pattern**: the linear program at the root is 10,478 (10,446 to 10,468 from nothing, depending on the networks). Its tree is running.
+- **The best pattern**: the linear program at the root is 10,478 (10,446 to 10,473 from nothing, depending on the networks). Three trees of up to 300 nodes (10,437 to 10,442 is the highest open node) would need about 15,000 nodes, ten hours. Stopped, because the search of the next section answers more in less time.
+
+And for anything longer than 10,382: the boards of **all** legal tours from 10,250 minutes on (about 425) and 30 neighbours are closed; the highest linear program among them was 10,427.
+
+## Whole tours from two halves (morning of 2026-12-30)
+
+The linear programs mix halves that stand on different boards: of 20,000 good ways to 11,449 boards and 20,000 good walks from 5,140 boards only 83 boards had both. So the opposite approach: **whole tours only.** (`plans/fitter.h`, modes `COMPLETE`, `FIT` and `SCAN` of `plans/patterns.cpp`.)
+
+1. `COMPLETE`: every good half gets the best other half that its visits allow. 34,000 halves take two minutes. 2,641 whole tours up to 10,382; of 13,977 walks of class 1 **not one** has a legal way. (Test: halves of known tours are completed in 101 of 102 cases.)
+2. `FIT`: visits too many are allowed at a price. A pair is a way and a walk on the same board. For the way at hand walks are looked for that avoid the squares it has used up, for the walk at hand ways likewise, with a few groups of dance squares left open, so that the board moves too;
+   every new half gets the other half that fits it best, and is held against all halves found before for the same board. The pairs with the fewest visits too many go on.
+3. `SCAN`: the same for many patterns side by side; most of the time goes to the best ones, and good ones bring in their neighbours (one level in the other group, another set of dance squares).
+
+| Test | Result |
+|---|---|
+| from tours of 10,290 to 10,319 minutes | 10,382 in one minute |
+| **from nothing**, best pattern | 10,367 after one minute of the processor, **10,382 after 17 to 28** (three minutes with 22 threads) |
+| 40 known patterns from nothing, one minute each | 10 as long as anything known before or longer, by up to 136 minutes |
+| best pattern, only tours of 10,383 to 10,404 | 20 boards with **one** visit too many, none without |
+| best pattern, only tours of 10,405 and more | 17 boards with one visit too many (10,428 to 10,434), none without |
 
 ## What comes next
 
-1. The tree of the best pattern for class 1, then the same with hops, then the other living patterns.
-2. The boards of all tours from 10,360 minutes on once more with the new way networks, for anything between 10,383 and 10,418.
-3. A new map of all patterns: the old one (18,487 patterns, 17,000 of them "without any way") was drawn by the blind networks.
+1. `SCAN` over all 537 patterns of the 100,000 tours stored so far and their neighbours, then over all 18,216 sets of dance squares. The old map of the patterns was drawn by blind networks.
+2. The same with hops in the dance, with other levels, and with h8 in the upper group.
+3. The tree of the best pattern for class 1, if the scan leaves nothing better to do.
 
 Closed since the morning: climbs without a dance visit or with one of the other colour (none with up to 28 jumps, the usual one has 23).
 
