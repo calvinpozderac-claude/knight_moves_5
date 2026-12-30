@@ -102,8 +102,9 @@ def lessons(files, m, most):
         head = d.data
         while at + 264 <= len(d):
             a, kind = struct.unpack_from('<2i', head, at)
-            assert kind == m.kind or (kind, m.kind) in ((3, 1), (4, 2)), fn
-            top = {3: 328, 4: 520}.get(kind, 264)  # ways have the classes of the arrival squares too, walks with open groups the prices of a visit with such a wait
+            assert kind == m.kind or (kind, m.kind) in ((3, 1), (4, 2), (5, 1), (6, 2)), fn
+            # ways have the classes of the arrival squares too, walks with open groups the prices of a visit with such a wait; 5 and 6: a price for every number of visits left
+            top = {3: 328, 4: 520, 5: 1096, 6: 1288}.get(kind, 264)
             if at + top + a * item.itemsize > len(d): break
             starts.append(at + top - 264), n.append(a), kinds.append(kind)
             at += top + a * item.itemsize
@@ -118,14 +119,17 @@ def lessons(files, m, most):
         starts, n, kinds = starts[pick], n[pick], kinds[pick]
         W = 25
         r, k, w = np.full((len(n), W, m.R), 65535, np.uint16), np.zeros((len(n), W), np.float32), np.zeros((len(n), W), np.float32)
-        p = np.zeros((len(starts), 64), np.float32)
+        p = np.zeros((len(starts), 64, 4), np.float16)
         e = np.full((len(starts), 64), -1, np.int8)
         g = np.zeros((len(starts), 64 if m.kind == 2 else 0), np.float32)
         for i, (s, k0) in enumerate(zip(starts, kinds)):
-            s0 = s - {3: 64, 4: 256}.get(k0, 0)    # where the lesson begins
-            p[i] = np.frombuffer(d.data[s0 + 8:s0 + 264].tobytes(), np.float32)
+            s0 = s - {3: 64, 4: 256, 5: 832, 6: 1024}.get(k0, 0)    # where the lesson begins
+            if k0 < 5: p[i] = np.frombuffer(d.data[s0 + 8:s0 + 264].tobytes(), np.float32)[:, None]
+            else: p[i] = np.frombuffer(d.data[s0 + 8:s0 + 1032].tobytes(), np.float32).reshape(64, 4)
             if k0 == 3: e[i] = np.frombuffer(d.data[s0 + 264:s0 + 328].tobytes(), np.int8)
-            if k0 == 4: g[i] = np.frombuffer(d.data[s0 + 264:s0 + 520].tobytes(), np.float32)
+            if k0 == 5: e[i] = np.frombuffer(d.data[s0 + 1032:s0 + 1096].tobytes(), np.int8)
+            if k0 == 4: g[i] = np.frombuffer(d.data[s0 + 264:s0 + 520].tobytes(), np.float32) - p[i, :, 0]      # what the wait alone costs
+            if k0 == 6: g[i] = np.frombuffer(d.data[s0 + 1032:s0 + 1288].tobytes(), np.float32)
         for size in np.unique(n):
             i = np.nonzero(n == size)[0]
             s = min(size, W)
@@ -133,14 +137,14 @@ def lessons(files, m, most):
                 a = d[starts[part][:, None] + 264 + np.arange(s * item.itemsize)[None]].reshape(-1).view(item).reshape(len(part), s)
                 r[part, :s], k[part, :s], w[part, :s] = a['row'], a['known'], a['weight']
         if m.kind == 1:
-            old = kinds != 3                       # a single arrival square: the last number of each row says which
+            old = (kinds != 3) & (kinds != 5)      # a single arrival square: the last number of each row says which
             at2 = r[old, 0, 65].astype(int) - m.BASE - 64
             f = np.full((old.sum(), 64), 5, np.int8)
             f[np.arange(len(f))[at2 < 64], at2[at2 < 64]] = 0
             f[:, [0, 63]] = -1
             # dance squares have no price and no class; which ones they are, those lessons do not say: take the first known set without any price
             sets = np.array([[int(s, 16) >> q & 1 for q in range(64)] for s in ('3f3f3f0f0f030300', '3f3f3f1f07030300', '3f3f3f071f030300', '3f3f1f0f0f070300', '3f3f3f3f03030300', '3f3f3f1717030300')], bool)
-            fits = np.stack([((p[old] == 0) | ~s).all(1) for s in sets], 1)
+            fits = np.stack([((p[old][:, :, 0] == 0) | ~s).all(1) for s in sets], 1)
             f[sets[fits.argmax(1)]] = -1
             f[~fits.any(1)] = -1
             e[old] = f
@@ -157,14 +161,14 @@ class Net(torch.nn.Module):
         self.b1, self.w2, self.b2, self.w3, self.b3 = (torch.nn.Parameter(x) for x in (b1, w2, b2, w3, b3))
         self.register_buffer('knot', torch.tensor(getattr(m, 'knot', KNOT)))
     def forward(self, row, price, entry=None):
-        """row: [B, n, R] numbers among the rows of one set of prices (65535: none), price: [B, 64]"""
+        """row: [B, n, R] numbers among the rows of one set of prices (65535: none), price: [B, 64, 4] for the next visit, by the visits that are left"""
         m, (B, n, R) = self.m, row.shape
         none, place = row == 65535, (row >= m.BASE) & (row != 65535)
         q = torch.where(none | place, 0, row // m.per)
-        p = price[:, None, :].expand(B, n, 64).gather(2, q)
-        if m.kind == 2 and entry is not None:       # a wait there would settle an open group: the price with that
+        p = price.reshape(B, 1, 256).expand(B, n, 256).gather(2, 4 * q + torch.where(none | place, 0, row % 4)).float()
+        if m.kind == 2 and entry is not None:       # a wait there would settle an open group: that comes on top
             t7 = row // 16 % 7
-            p = torch.where((t7 == 4) | (t7 == 5), entry[:, None, :].expand(B, n, 64).gather(2, q), p)
+            p = torch.where((t7 == 4) | (t7 == 5), p + entry[:, None, :].expand(B, n, 64).gather(2, q), p)
         k = torch.clamp(torch.bucketize(p, self.knot[1:-1], right=True), max=K - 2)
         a = torch.clamp((p - self.knot[k]) / (self.knot[k + 1] - self.knot[k]), 0, 1)
         last = self.table.shape[0] - 1

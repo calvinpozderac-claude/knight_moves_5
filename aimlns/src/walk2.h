@@ -54,12 +54,15 @@ struct Walk2 {
   static inline float gift = getenv("WALK_GIFT") ? atof(getenv("WALK_GIFT")) : 0;  // price of a visit that is not there, see above
   static inline int mostGifts = getenv("WALK_GIFTS") ? atoi(getenv("WALK_GIFTS")) : 4;
   u64 bonus = 0;    // squares whose last visit is one of those
+  const float (*visitStep)[4] = nullptr;   // instead of visitPrice: minutes for the next visit, by the number of visits left
+  float priceFor(int q, int visits) const { return visitStep ? visitStep[q][visits] : visitPrice[q]; }
   const float* visitPrice = nullptr;   // minutes for every visit of a square, to get walks that spare certain squares (plans/join.cpp); then `best` is less these prices
   // Open groups (plans/patterns.cpp): in which group a dance square stands at the start may be left open. A wait lifts the opposite point from the lower group to the upper one, so with one
   // exchange a square that must end low needs no wait opposite it if it starts up, and one before the exchange if it starts low; one that must end up needs none (or two) if it starts low,
   // and one after the exchange if it starts up. `openOpposite`: squares off the dance whose opposite is open; the caller lets those opposites start where no wait is needed. The wait
   // that settles the other start costs waitPrice (what that start costs the way more).
   bool openGroups = false;
+  struct Losses2 { float cost0[64]; };
   u64 openOpposite = 0, opt1 = 0, opt2 = 0;   // opt1: their opposites must end low, opt2: up
   const float* waitPrice = nullptr;
   const float* entryPrice = nullptr;          // the walk may begin on any square with a price below 1e8
@@ -82,9 +85,16 @@ struct Walk2 {
   struct Path { int8_t n, q[5]; float cost; };
 
   double best;   // minutes of the walk minus the losses of the dance, or -1e9
-  struct End { double value; int level, index, act; };
+  struct End { double value; int level, index, act, family = -1; };   // family: one of `alsoEnds`, -1: that of setup()
   vector<End>* allEnds = nullptr;  // if set, it gets every complete walk that is not more than `within` minutes below the best so far
   float within = 20;
+  // Other endings for the same walks: families without hops whose dance squares have to stand in the same groups. One search serves them all; an ending over g8 or h7 needs a visit there that is
+  // still left at the end, and that square in the group of the last one. To be set before setup(). With prices the visit is paid in the value of the ending.
+  vector<int> alsoEnds;
+  // Limits for groups of squares: the whole walk with its dance may visit them at most so often together. To be set before setup().
+  struct Cap { u64 squares; int most, floor = 0; };   // floor: visits that must be left on them
+  vector<Cap> caps;
+  bool within_(u64 v0, u64 v1, int via = -1) const { for (auto& c : caps) if (PC(v0 & c.squares) + 2 * PC(v1 & c.squares) - (via >= 0 && c.squares >> via & 1) < c.floor) return false; return true; }
   bool playable = false;  // false: `best` leaves dance squares in the wrong group (WRONG minutes off for each), so it only says how good the board may be
   int first;     // square of the first sit, set by steps()
   float loss;    // smallest loss of a dance if the walk cost no dance visit
@@ -101,14 +111,33 @@ struct Walk2 {
   static inline u64 swapOn = getenv("WALK_SWAPON") ? strtoull(getenv("WALK_SWAPON"), nullptr, 16) : ~0ULL;  // squares on which an exchange may be made
   const WalkNet2* net = nullptr;
 
+  struct Also { int family; const Families::Family* f; float loss; unordered_map<u64, Losses2> cache; };
+  vector<Also> also;
+  Losses2& lossesOf(Also& a, u64 v0, u64 v1, u64 lost) {
+    const u64 x = v0 & H & play, y = v1 & H & play, key = mixKey(x, y, mixKey(lost, 77));
+    auto it = a.cache.find(key);
+    if (it != a.cache.end()) return it->second;
+    if (a.cache.size() > 20000) a.cache.clear();
+    Losses2& c = a.cache[key];
+    fill(c.cost0, c.cost0 + 64, 1e9f);
+    int8_t n[64];
+    for (int i = 0; i < 64; i++) n[i] = (x >> i & 1) + 2 * (y >> i & 1);
+    for (int i = a.f->from; i < a.f->from + a.f->few; i++) {
+      const auto& p = all->paths[i];
+      float at[4];
+      Families::suffixLoss(p, n, out0 | lost, a.f->end, at);
+      for (int j = 0; j < 4; j++) c.cost0[p.p[2 * j]] = min(c.cost0[p.p[2 * j]], at[j]);
+    }
+    return c;
+  }
   // vis: visits left without the current stay; out: points out of play; keep: squares where a visit must be left for the dance, or null
   bool setup(const Families& F, int family, const int16_t* z, int up, int low, int pos, const int* vis, u64 out, float maxLoss, const Families::Family::Pass* keep = nullptr, u64 set = 0) {
     fam = &F.list[family], all = &F, pass = keep;
-    priced = visitPrice != nullptr;
+    priced = visitPrice || visitStep;
     if (priced && net) {
       float with[64];
-      if (openGroups) for (int i = 0; i < 64; i++) with[i] = visitPrice[i] + (openOpposite >> i & 1 && waitPrice ? waitPrice[i] : 0);
-      net->mixed(visitPrice, ~fam->squares & ~(1ULL << 63), mixedRows, openGroups ? with : nullptr);
+      if (openGroups) for (int i = 0; i < 64; i++) with[i] = (visitStep ? 0 : visitPrice[i]) + (openOpposite >> i & 1 && waitPrice ? waitPrice[i] : 0);
+      net->mixed(visitPrice, ~fam->squares & ~(1ULL << 63), mixedRows, openGroups ? with : nullptr, visitStep);
     }
     ready = false, bonus = 0;
     if (z[pos] != up && z[pos] != low) return false;
@@ -148,6 +177,27 @@ struct Walk2 {
       if (want == 1) top |= 1ULL << (63 - O);
     }
     opt1 = openGroups ? openOpposite & limited & ~top : 0, opt2 = openGroups ? openOpposite & limited & top : 0;
+    for (auto& c : caps) {
+      int aside = 0;   // visits of the dance itself: for hops and the last step
+      if (keep) for (int k = 0; k < 4; k++) aside += keep->q[k] >= 0 && c.squares >> keep->q[k] & 1;
+      if (fam->via > 0) aside += c.squares >> fam->via & 1;
+      if (H >> 62 & 1) aside += c.squares >> 62 & 1 && vis[62] > 0;   // g8 as a square of the dance
+      c.floor = PC(s0.v0 & c.squares & ~H) + 2 * PC(s0.v1 & c.squares & ~H) - (c.most - aside);
+      if (c.squares & H) c.squares &= ~H;
+      if (c.most < aside) return false;
+    }
+    also.clear();
+    for (int k : alsoEnds) {
+      const auto& f = F.list[k];
+      if (f.squares != H || f.breaks || f.lastUp != fam->lastUp || Families::lowerColour(f) != low1 || k == family) continue;
+      if (f.via > 0 && f.via != fam->via && (!(play >> f.via & 1) || !((s0.v0 | s0.v1) >> f.via & 1))) continue;   // with the same square as the first family its visit is put aside already
+      also.push_back({k, &f, 0, {}});
+      int8_t n[64];
+      for (int i = 0; i < 64; i++) n[i] = play >> i & 1 && H >> i & 1 ? (int)(s0.v0 >> i & 1) + 2 * (int)(s0.v1 >> i & 1) : 0;
+      float least = 1e9;
+      for (int i = f.from; i < f.from + f.few; i++) { float at[4]; Families::suffixLoss(F.paths[i], n, out0, f.end, at); least = min(least, at[0]); }
+      also.back().loss = least;
+    }
     half = (PC(play) - 1) / 2.f, sizes[1] = PC(s0.y) - 1 - deepCount / 2, sizes[0] = PC(play) - PC(s0.y) - 1;
     enter = play & (s0.v0 | s0.v1) & ~H & ~(1ULL << 63);
     lone = rev64(~play);
@@ -170,6 +220,11 @@ struct Walk2 {
           pairs[pairCount][0] = x.p[0], pairs[pairCount++][1] = x.p[1], pairs[pairCount][0] = x.p[1], pairs[pairCount++][1] = x.p[0];
         }
       }
+    }
+    for (auto& a : also) {
+      int8_t n[64];
+      for (int i = 0; i < 64; i++) n[i] = play >> i & 1 ? (int)(s0.v0 >> i & 1) + 2 * (int)(s0.v1 >> i & 1) : 0;
+      for (int i = a.f->from; i < a.f->from + a.f->few; i++) { float at[4]; Families::suffixLoss(F.paths[i], n, out0, a.f->end, at); if (at[0] <= a.loss + 250) for (int j = 0; j < 7; j += 2) starts |= 1ULL << F.paths[i].p[j]; }
     }
     if (fam->pairA >= 0) pairCount = 1, pairs[0][0] = fam->pairA, pairs[0][1] = fam->pairB;   // this pair, and it must be played before the walk ends
     cheapest = 1e9;
@@ -389,6 +444,9 @@ struct Walk2 {
   vector<pair<u64, int>> counts;
   struct Ways { int n; Path p[8]; } ways[64];
   int bestLevel = 0, bestIndex = 0, bestAct = -1;
+ public:
+  int bestFamily = -1;   // of `alsoEnds`, or -1
+ private:
   double faulty = -1e9;  // the best walk that leaves dance squares in the wrong group; it counts only if there is no other
   int faultyLevel = 0, faultyIndex = 0, faultyAct = -1;
   u64 noiseState = 1;
@@ -452,7 +510,7 @@ struct Walk2 {
     return s.value + known(s) + net->out(a);
   }
   void push(Pos& t, const Act& a, int from) {
-    if (t.gifts > mostGifts) return;
+    if (t.gifts > mostGifts || (!caps.empty() && !within_(t.v0, t.v1))) return;
     t.parent = from, t.act = acts.size();
     t.score = learned(t);
     if (noise > 0) rng(noiseState), t.score += noise * (float)((noiseState >> 40) * (1.0 / (1 << 24)));
@@ -560,7 +618,7 @@ struct Walk2 {
         const u64 b = to & -to;
         Path r = p;
         r.q[r.n++] = Q;
-        r.cost += (need & b ? 4.5f : other & b ? 6.7f : buys & b ? 5 + .5f * gift : 1) + (visitPrice ? visitPrice[Q] : 0);
+        r.cost += (need & b ? 4.5f : other & b ? 6.7f : buys & b ? 5 + .5f * gift : 1) + (priced ? priceFor(Q, left(s, Q)) : 0);
         if (goals & b) arrive(r, Q);
         if (!leaf) self(self, r, Q, one & b ? av & ~b : av, deepest);
       }
@@ -582,7 +640,7 @@ struct Walk2 {
           const u64 b = to & -to;
           Path r = p;
           r.q[r.n++] = Q;
-          r.cost += (need & b ? 4.5f : other & b ? 6.7f : buys & b ? 5 + .5f * gift : 1) + (visitPrice ? visitPrice[Q] : 0);
+          r.cost += (need & b ? 4.5f : other & b ? 6.7f : buys & b ? 5 + .5f * gift : 1) + (priced ? priceFor(Q, left(s, Q)) : 0);
           if (n == length) arrive(r, Q);
           else self(self, r, Q, one & b ? av & ~b : av);
         }
@@ -592,7 +650,7 @@ struct Walk2 {
     }
     auto pay = [&](Pos& u, int q) {  // uses a visit, and pays for it if it is one that is not there
       if (bonus >> q & 1 && !(u.v1 >> q & 1) && (u.v0 >> q & 1)) u.value -= gift, u.gifts++;
-      if (visitPrice) u.value -= visitPrice[q];
+      if (priced) u.value -= priceFor(q, left(u, q));
       useVisit(u.v0, u.v1, q);
     };
     auto follow = [&](Pos& u, const Path& p) { for (int k = 0; k < p.n; k++) pay(u, p.q[k]); };
@@ -600,12 +658,37 @@ struct Walk2 {
     for (u64 t = found & ends; t; t &= t - 1) {
       const int at = __builtin_ctzll(t);
       Pos done = s;
-      if (gift > 0 || visitPrice) follow(done, ways[at].p[0]);
+      if (gift > 0 || priced || !caps.empty()) follow(done, ways[at].p[0]);
+      if (!caps.empty() && !within_(done.v0, done.v1)) continue;
       const float base = done.value - WRONG * PC(miss) + (d == 2 ? PC(up) - 1 : 0) + (fam->pairA >= 0 ? PAIR : 0);  // at offset 2 the first wait has a level more
       const bool wrongOnes = miss != 0;
       const float slack = allEnds && !wrongOnes ? within : 0;
       if (base <= (wrongOnes ? faulty : best) - slack || (wrongOnes && best > -1e8)) break;
       const Losses& L = losses(s.v0, s.v1, s.lost);
+      if (!also.empty() && !wrongOnes) {
+        Pos left2 = s;
+        if (!(gift > 0 || priced || !caps.empty())) follow(left2, ways[at].p[0]); else left2 = done;
+        const u64 low = in & ~up;
+        for (auto& a : also) {
+          const int via = a.f->via;
+          float cost = 0;
+          if (via > 0 && via != fam->via) {   // still a visit there, and in the group of the last square of the dance
+            if (!((left2.v0 | left2.v1) >> via & 1) || !((a.f->lastUp ? up : low) >> via & 1)) continue;
+            if (priced) cost = priceFor(via, left(left2, via));
+            if (!caps.empty() && !within_(left2.v0, left2.v1, via)) continue;
+          }
+          Losses2& M = lossesOf(a, s.v0, s.v1, s.lost);
+          for (u64 k = starts & up & (up >> at & 1 ? KNIGHT[at] : d == 1 ? STEP2[at] : STEP1[at]); k; k &= k - 1) {
+            const int f = __builtin_ctzll(k);
+            if (M.cost0[f] > 1e5) continue;
+            const float x = base + L.loss - loss - M.cost0[f] - cost;
+            if (x <= best - slack) continue;
+            if (allEnds) allEnds->push_back({x, level, index, (int)acts.size(), a.family});
+            if (x > best) best = x, bestLevel = level, bestIndex = index, bestAct = acts.size(), gifts = done.gifts, bestFamily = a.family;
+            acts.push_back(act(ways[at].p[0], END, f, 0, 0));
+          }
+        }
+      }
       for (u64 k = starts & up & (up >> at & 1 ? KNIGHT[at] : d == 1 ? STEP2[at] : STEP1[at]); k; k &= k - 1) {
         const int f = __builtin_ctzll(k);
         const float x = base + L.loss - loss - L.cost0[f];  // value has already paid for the visits used since the start
@@ -616,7 +699,7 @@ struct Walk2 {
         } else {
           if (x <= best - slack) continue;
           if (allEnds) allEnds->push_back({x, level, index, (int)acts.size()});
-          if (x > best) best = x, bestLevel = level, bestIndex = index, bestAct = acts.size(), gifts = done.gifts;
+          if (x > best) best = x, bestLevel = level, bestIndex = index, bestAct = acts.size(), gifts = done.gifts, bestFamily = -1;
         }
         acts.push_back(act(ways[at].p[0], END, f, 0, 0));
       }

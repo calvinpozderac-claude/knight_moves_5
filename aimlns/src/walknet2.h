@@ -19,17 +19,22 @@ struct WalkNet2 {
     return max(0.f, min(1.f, (p - KNOT[k]) / (KNOT[k + 1] - KNOT[k])));
   }
   // with: prices for the types 4 and 5 (a visit with a wait that settles an open group, see walk2.h)
-  void mixed(const float* price, u64 squares, vector<float>& to, const float* with = nullptr) const {
+  // step instead of price: the price of the next visit, by the number of visits left; `with` is then what such a wait costs more
+  void mixed(const float* price, u64 squares, vector<float>& to, const float* with = nullptr, const float (*step)[4] = nullptr) const {
     if (to.size() != (size_t)FREE * D1) to.assign((size_t)FREE * D1, 0);
     memcpy(&to[(size_t)SQUARES * D1], &rows[(size_t)SQUARES * D1], (size_t)(FREE - SQUARES) * D1 * sizeof(float));
     for (u64 s = squares; s; s &= s - 1) {
       const int q = __builtin_ctzll(s);
-      int k;
-      float b = between(price[q], k), a = 1 - b;
-      const int k0 = k;
-      const float b0 = b;
-      for (int t = 0; t < TYPES; t++, k = k0, b = b0, a = 1 - b) for (int more = 0; more < 2; more++) for (int v = 0; v < 4; v++) {
-        if (with && (t % 7 == 4 || t % 7 == 5)) b = between(with[q], k), a = 1 - b;
+      int ks[2][4];
+      float bs[2][4];
+      for (int v = 0; v < 4; v++) {
+        const float p = step ? step[q][v] : price[q];
+        bs[0][v] = between(p, ks[0][v]), bs[1][v] = with ? between(step ? p + with[q] : with[q], ks[1][v]) : bs[0][v];
+        if (!with) ks[1][v] = ks[0][v];
+      }
+      for (int t = 0; t < TYPES; t++) for (int more = 0; more < 2; more++) for (int v = 0; v < 4; v++) {
+        const int own = t % 7 == 4 || t % 7 == 5, k = ks[own][v];
+        const float b = bs[own][v], a = 1 - b;
         const float *x = &rows[(size_t)row(q, t, v, more, k + 1) * D1], *y = &rows[(size_t)row(q, t, v, more, k + 2) * D1];
         float* z = &to[(size_t)row(q, t, v, more) * D1];
         for (int i = 0; i < D1; i++) z[i] = a * x[i] + b * y[i];

@@ -23,16 +23,32 @@ struct Column {   // way: moves up to the board, then a wait of `wait` levels; w
   vector<Move> m; int wait = 0, parts = 0, family = -1;                 // parts: moves of the climb; moves of the walk before the dance
   u64 key() const { return mixKey(mixKey(v.a, v.b, v.c), low, square * 2 + walk); }
 };
-struct Duals { array<float, 64> visit{}, low{}, at{}; };
-struct Node { int8_t way[64], walk[64]; u64 forceLow = 0, forceUp = 0, squares = 0; double bound = 1e6; int depth = 0; Duals center; };
+// Prices of the visits by their number: by[k][q] is what the way pays for its visit number k+1 of square q, and the walk for its visit number 3-k. (Rows of the linear program: for every k the
+// ways with more than k visits and the walks with more than 2-k are together at most one. That is sharper than three visits on average.)
+struct Duals {
+  array<array<float, 64>, 3> by{};
+  array<float, 64> low{}, at{};
+  float mean(int q) const { return (by[0][q] + by[1][q] + by[2][q]) / 3; }
+  void setAll(int q, float x) { for (auto& b : by) b[q] = x; }
+  array<array<float, 64>*, 5> parts() { return {&by[0], &by[1], &by[2], &low, &at}; }
+};
+struct Cap { u64 squares; int most; };   // these squares together may be visited so often
+static inline int visitsOn(const Three& v, u64 squares) { return PC(v.a & squares) + PC(v.b & squares) + PC(v.c & squares); }
+struct Node { vector<Cap> caps[2];   // for ways / walks
+  int8_t way[64], walk[64]; u64 forceLow = 0, forceUp = 0, squares = 0; double bound = 1e6; int depth = 0; Duals center; };
 typedef shared_ptr<const Column> Col;
 static const int16_t FREE = 100;
 static const u64 USUAL = 0x3f3f3f0f0f030300ULL;
+static const int G8 = 62;
 struct Pattern {
   int16_t at[64];     // heights of the points off the dance
   u64 dance = USUAL;
   array<int8_t, 64> used{};   // visits of dance squares by the climb
   int up, low, number = 0;
+  bool fixed = false;         // just one board (`b:HEX:square` in the name): dance squares in the lower group and the square of the knight
+  u64 boardLow = 0;
+  int boardAt = 0;
+  int meet = 0;               // only this meeting square (`m:e1` in the name), 0: any. With the square fixed way and walk have to agree on the groups for that square alone, which is far sharper
   string name;
   mutex mu;           // for what follows
   vector<Col> columns, given;   // given: halves of known tours
@@ -43,25 +59,26 @@ struct Pattern {
   double root = 0, mixture = 0, seconds = 0, last = 1e6;   // last: the highest bound among open nodes when it was seen last
   bool started = false, done = false, quick = false, known0 = false;   // known0: `center` has prices from a similar pattern
   Duals center;
+  vector<pair<double, int>> hops;   // dances with hops (minutes behind the best walk at the root, family), best first; see askHops
   double top() const { double t = -1e9; for (auto& n : open) t = max(t, n.bound); return t; }
 };
 static vector<Climb> climbs;
 
 struct Program {
-  static constexpr int N = 112;
-  static constexpr double VISIT = 60, GROUP = 60, SQUARE = 60;   // minutes for a visit too many, a dance square in different groups, different meeting squares: what the prices can be at most
+  static constexpr int N = 176;
+  static constexpr double VISIT = 80, GROUP = 60, SQUARE = 60;   // minutes for a visit too many, a dance square in different groups, different meeting squares: what the prices can be at most
   int rows = 0, fixedColumns = 0;
   vector<int> square, dancer;
-  int rowVisit[64], rowLow[64], rowAt[64], rowWay, rowWalk;
+  int rowVisit[64][3], rowLow[64], rowAt[64], rowWay, rowWalk;
   vector<array<float, N>> a;
   vector<double> cost, inv, x, rhs, y;
   vector<int> basis;
   double value = 0;
   void start(u64 rest, u64 dance) {
     square.clear(), dancer.clear(), a.clear(), cost.clear(), basis.clear();
-    fill(rowVisit, rowVisit + 64, -1), fill(rowLow, rowLow + 64, -1), fill(rowAt, rowAt + 64, -1);
+    fill(&rowVisit[0][0], &rowVisit[0][0] + 192, -1), fill(rowLow, rowLow + 64, -1), fill(rowAt, rowAt + 64, -1);
     int n = 0;
-    for (int q = 0; q < 63; q++) if (rest >> q & 1) rowVisit[q] = n++, square.push_back(q);
+    for (int q = 0; q < 63; q++) if (rest >> q & 1) { for (int k = 0; k < 3; k++) rowVisit[q][k] = n++; square.push_back(q); }
     for (int q = 0; q < 63; q++) if (dance >> q & 1) rowLow[q] = n++, dancer.push_back(q);
     for (int q : square) if (q) rowAt[q] = n++;
     rowWay = n++, rowWalk = n++, rows = n;
@@ -71,8 +88,8 @@ struct Program {
     basis.assign(rows, -1);
     for (int i = 0; i < rows; i++) {
       const double little = 1e-4 * (1 + (i * 7919 % 101) / 101.);   // so that no two ratios are the same
-      const bool visits = i < (int)square.size(), one = i >= rowWay;
-      rhs[i] = visits ? 3 + little : one ? 1 : little;
+      const bool visits = i < 3 * (int)square.size(), one = i >= rowWay;
+      rhs[i] = visits ? 1 + little : one ? 1 : little;
       basis[i] = a.size();
       if (visits) unit(i, 1, 0), unit(i, -1, -VISIT);
       else if (one) unit(i, 1, -1e5);
@@ -83,7 +100,7 @@ struct Program {
   }
   void add(const Column& c) {
     array<float, N> v{};
-    for (int q : square) v[rowVisit[q]] = times(c.v, q);
+    for (int q : square) for (int k = 0, t = times(c.v, q); k < t; k++) v[rowVisit[q][c.walk ? 2 - k : k]] = 1;
     const float s = c.walk ? -1 : 1;
     for (u64 t = c.low; t; t &= t - 1) v[rowLow[__builtin_ctzll(t)]] = s;
     v[rowAt[c.square]] = s, v[c.walk ? rowWalk : rowWay] = 1;
@@ -105,7 +122,7 @@ struct Program {
     for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) inv[i * n + j] = m[i * 2 * n + n + j];
     for (int i = 0; i < n; i++) { x[i] = 0; for (int j = 0; j < n; j++) x[i] += inv[i * n + j] * rhs[j]; }
   }
-  void solve(const vector<char>& closed) {
+  void solve(const vector<char>& closed, const vector<int>* some = nullptr) {   // some: only these columns may come in
     const int n = rows, blocks = (n + 15) / 16;
     auto c = [&](int j) { return j >= fixedColumns && closed[j - fixedColumns] ? -2e4 : cost[j]; };
     refactor();
@@ -118,7 +135,8 @@ struct Program {
       for (int j = 0; j < n; j++) yf[j] = y[j];
       int in = -1;
       double most = 2e-3;
-      for (int j = 0; j < (int)a.size(); j++) {
+      for (int i = 0, end = some ? fixedColumns + (int)some->size() : (int)a.size(); i < end; i++) {
+        const int j = some && i >= fixedColumns ? fixedColumns + (*some)[i - fixedColumns] : i;
         __m512 s = _mm512_setzero_ps();
         for (int k = 0; k < blocks; k++) s = _mm512_fmadd_ps(_mm512_load_ps(yf + 16 * k), _mm512_loadu_ps(a[j].data() + 16 * k), s);
         const double d = c(j) - _mm512_reduce_add_ps(s);
@@ -141,7 +159,7 @@ struct Program {
   }
   Duals duals() const {
     Duals d;
-    for (int q : square) { d.visit[q] = max(0., y[rowVisit[q]]); if (q) d.at[q] = y[rowAt[q]]; }
+    for (int q : square) { for (int k = 0; k < 3; k++) d.by[k][q] = max(0., y[rowVisit[q][k]]); if (q) d.at[q] = y[rowAt[q]]; }
     for (int q : dancer) d.low[q] = y[rowLow[q]];
     return d;
   }
@@ -157,16 +175,26 @@ struct Solver {
   vector<const WalkNet2*> nets;      // for open groups
   Families* F;
   u64 r = 1;
-  int cut = 10383, wayWidth = 700, walkWidth = 300;
+  int cut = 10383, wayWidth = 700, walkWidth = 300;   // of the beams in the rounds (WAYS, WALKS); the checks before a branch is given up have their own
+  static constexpr int WAY_CHECK = 700, WALK_CHECK = 300;
   static inline const double slack = getenv("SLACK") ? atof(getenv("SLACK")) : 3;
   // d3, e6, e4, d5: where the groups are exchanged; those of them that are dance squares start in both groups
   // (not needed any more: the exchange settles the group of its square by itself, see walk2.h; CHANGERS brings them back)
   static inline const u64 changers = getenv("CHANGERS") ? strtoull(getenv("CHANGERS"), nullptr, 16) : 0;
   Pattern* p = nullptr;
-  u64 dance = USUAL, rest = 0, wantTop = 0;   // wantTop: dance squares that must end in the upper group
+  u64 dance = USUAL, rest = 0, wantTop = 0;   // wantTop: dance squares that must end in the upper group, for dances without hops
+  // Dances with hops (HOPS=1 or 2 in the environment: so many at most): between two dance squares of the same colour the knight passes over a square off the dance without a wait. That costs a
+  // visit and turns the groups of a part of the dance squares over. There are hundreds of them for every set; `hopList` has those that matter for the pattern.
+  static inline map<u64, vector<int>> hopsOf;   // by squares of the dance (with g8 for patterns with h8 above)
+  u64 hopKey() const { return dance | (p->at[63] == p->up ? 1ULL << G8 : 0); }
+  vector<int> hopList, hopRest;   // hopRest: the next few hundred, of which some are asked by chance
+  int oneHop = -1;
+  long hopRuns = 0, hopHits = 0;
+  u64 topFor(int family) const { return wantTop ^ F->list[family].flip; }
   int used[64] = {}, firstSum = 0;
   Goal G;
-  vector<int> families;
+  vector<int> families;             // dances without hops, one for each ending
+  vector<vector<int>> endings;      // the same in groups that one search can serve (Walk2::alsoEnds): over g8, and all others
   vector<Col> pool;
   unordered_map<u64, int> known;
   unordered_map<u64, vector<int>> places;                     // columns by groups and meeting square
@@ -176,9 +204,11 @@ struct Solver {
   int best = 0;
   vector<Move> bestTour;
   long wayRuns = 0, walkRuns = 0, wrong = 0;
-  double waySeconds = 0, walkSeconds = 0, lpSeconds = 0;
+  double waySeconds = 0, walkSeconds = 0, lpSeconds = 0, branchSeconds = 0, checkSeconds = 0, hopSeconds = 0, givenSeconds = 0;
+  long checks = 0, rounds = 0;
   bool tell = false;
-  int only = -1, bestFamily = 0;
+  int only = -1, bestFamily = 0;   // numbers of groups of endings
+  int hopJobs = 1;                 // dances with hops asked in every round
 
   double goal() const { return max(cut, best + 1) - slack; }
   void begin(Pattern* x) {
@@ -196,12 +226,43 @@ struct Solver {
     }
     G.perWait = 4, G.alone = 3, G.mend = 3;
     families.clear();
-    for (int last : {61, 45, 52, 47, 38, 18, 20}) if (const int k = F->find(dance, last, 0, 0); k >= 0 && !F->list[k].lastUp) families.push_back(k);   // endings on f8, or over g8 (h7)
-    const auto& f = F->list[families[0]];
-    const int low1 = Families::lowerColour(f);
+    // Endings on f8, or over g8 (h7). With h8 in the upper group at the board (`h8` in the name of the pattern) the last wait is on g8: a 31st square of the dance that gets one visit.
+    // It stands in the group of the first square, so h8 has to be in the other one. (g8 keeps its row in the linear program, because the climb needs its other two visits.)
+    if (p->at[63] == p->up) { if (const int k = F->find(dance | 1ULL << G8, G8, 0, 0); k >= 0) families.push_back(k); }
+    else for (int last : {61, 45, 52, 47, 38, 18, 20}) if (const int k = F->find(dance, last, 0, 0); k >= 0 && !F->list[k].lastUp) families.push_back(k);
+    endings.clear();
+    for (int over = 0; over < 2; over++) { vector<int> g; for (int k : families) if ((F->list[k].via == G8) == over) g.push_back(k); if (!g.empty()) endings.push_back(g); }
+    const int low1 = families.empty() ? 0 : Families::lowerColour(F->list[families[0]]);   // it is 0 for every ending there is; some sets have only dances with hops
     wantTop = 0;
-    for (u64 t = dance; t; t &= t - 1) { const int o = __builtin_ctzll(t); if ((((o % 8 + o / 8) & 1) != low1) != (f.flip >> o & 1)) wantTop |= 1ULL << o; }
+    for (u64 t = dance; t; t &= t - 1) { const int o = __builtin_ctzll(t); if (((o % 8 + o / 8) & 1) != low1) wantTop |= 1ULL << o; }
     dances.clear(), best = 0, bestTour.clear();
+  }
+  // which dance a walk ends with; -1 if it is none of those known here
+  static bool endsOn(const Families::Family& f, const vector<Move>& m) {
+    const int n = m.size();
+    return n > 2 && (f.last == m[n - 2].q || (f.via == m[n - 2].q && f.last == m[n - 3].q));
+  }
+  vector<int8_t> hopSquares(const Column& c) const {   // squares off the dance that the dance passes over
+    vector<int8_t> r;
+    int last = c.m.size() - 1;
+    while (last > 0 && !(dance >> c.m[last].q & 1)) last--;
+    for (int i = c.parts; i < last; i++) if (!(dance >> c.m[i].q & 1)) r.push_back(c.m[i].q);
+    return r;
+  }
+  int familyOf(const Column& c) const {
+    if (c.parts <= 0) return -1;
+    int breaks = 0, last = c.m.size() - 1;
+    while (last > 0 && !(dance >> c.m[last].q & 1)) last--;
+    for (int i = c.parts; i < last; i++) breaks += !(dance >> c.m[i].q & 1) && dance >> c.m[i - 1].q & 1;
+    if (!breaks) { for (int f : families) if (endsOn(F->list[f], c.m)) return f; return families.empty() ? -1 : families[0]; }
+    const auto it = hopsOf.find(hopKey());
+    if (it == hopsOf.end()) return -1;
+    State s = boardOf(c.low, c.square), o;
+    for (int i = 0; i < c.parts; i++) { if (!step(s, c.m[i].w, c.m[i].q, o)) return -1; s = o; }
+    u64 flip = wantTop;
+    for (u64 t = dance; t; t &= t - 1) if (const int q = __builtin_ctzll(t); s.z[q] == s.z[s.pos]) flip ^= 1ULL << q;
+    for (int f : it->second) if (F->list[f].flip == flip && F->list[f].breaks == breaks && endsOn(F->list[f], c.m)) return f;
+    return -1;
   }
   // The columns for a node: of those that all threads know, the ones that are allowed there and best at its prices. (With all of them a pattern soon has several 100,000, and the
   // linear programs take more time than the beams.)
@@ -209,7 +270,7 @@ struct Solver {
     pool.clear(), known.clear(), places.clear(), fresh.clear();
     lp.start(rest, dance);
     vector<Col> all;
-    { lock_guard<mutex> g(p->mu); all = p->columns, best = max(best, p->best); }
+    { lock_guard<mutex> g(p->mu); all = p->columns, best = max(best, p->best), readHops(); }
     vector<pair<double, int>> list[2];
     for (int i = 0; i < (int)all.size(); i++) if (allowed(*all[i], n)) list[all[i]->walk].push_back({-worth(*all[i], n.center), i});
     static const size_t most = getenv("COLUMNS") ? atoi(getenv("COLUMNS")) : 4000;
@@ -261,25 +322,32 @@ struct Solver {
     best = s.T, bestTour = m;
     if (tell) printf("  legal: %d minutes (expected %d)\n", best, a.T + c.T), fflush(stdout);
   }
-  float scaleOf(const Duals& d) const { float sum = 0; for (int q : lp.square) sum += d.visit[q]; return max(1.f, sum / lp.square.size() / 1.5f); }
+  float scaleOf(const Duals& d) const { float sum = 0; for (int q : lp.square) sum += d.mean(q); return max(1.f, sum / lp.square.size() / 1.5f); }
   // value of a column at these prices
-  double worth(const Column& c, const Duals& d) const { const double x = priceOf(c.v, d.visit.data()), y = sumOver(c.low, d.low.data()) + d.at[c.square]; return c.walk ? c.T - x + y : c.T - x - y; }
+  double worth(const Column& c, const Duals& d) const { const int w = c.walk ? 2 : 0; const double x = sumOver(c.v.a, d.by[w].data()) + sumOver(c.v.b, d.by[1].data()) + sumOver(c.v.c, d.by[2 - w].data()), y = sumOver(c.low, d.low.data()) + d.at[c.square]; return c.walk ? c.T - x + y : c.T - x - y; }
   bool allowed(const Column& c, const Node& n) const {
     if (!(n.squares >> c.square & 1) || (c.low & n.forceUp) || (~c.low & n.forceLow)) return false;
     const int8_t* most = c.walk ? n.walk : n.way;
     for (u64 t = c.v.a; t; t &= t - 1) if (const int q = __builtin_ctzll(t); times(c.v, q) > most[q]) return false;
+    for (auto& x : n.caps[c.walk]) if (visitsOn(c.v, x.squares) > x.most) return false;
     return true;
   }
   void setGoal(const Duals& d, const Node& n) {
     for (int q = 0; q < 64; q++) {
-      G.price[q] = q && q < 63 && !(dance >> q & 1) ? d.visit[q] : 0;
+      const bool has = q && q < 63 && !(dance >> q & 1);
+      G.price[q] = has ? d.mean(q) : 0, G.stepped = true;
+      for (int v = 0; v < 4; v++) G.step[q][v] = has ? d.by[max(0, min(2, n.way[q] - max(v, 1)))][q] : 0;   // visits that a branch does not allow are gone from the start
       G.label[q][0] = G.label[q][1] = 0;
       if (dance >> q & 1) { if (n.forceLow >> q & 1) G.label[q][0] = 2000; else if (n.forceUp >> q & 1) G.label[q][1] = 2000; else G.label[q][1] = d.low[q]; }
       G.entry[q] = n.squares >> q & 1 ? d.at[q] : 1e9f;
     }
+    prices = &d;
+    b.caps.clear();
+    for (auto& x : n.caps[0]) { int all = 0; for (u64 t = x.squares; t; t &= t - 1) all += n.way[__builtin_ctzll(t)]; b.caps.push_back({x.squares, all - x.most}); }
     b.G = G, b.gift = 0, b.mostGifts = 0, b.scale = scaleOf(d), b.loose = 0, b.someone = false;
   }
   static thread_local vector<pair<float, int>> order;
+  const Duals* prices = nullptr;   // those of setGoal
   vector<State> firstStates(const Node& n, size_t cheap, size_t others) {
     order.clear();
     for (int i = 0; i < (int)climbs.size(); i++) {
@@ -289,7 +357,12 @@ struct Solver {
       for (int q = 0; q < 63 && room; q++) {
         const int k = 3 - visitsLeft(s, q) + (q == s.pos);
         room = dance >> q & 1 ? k == used[q] || (k < used[q] && q != 61) : k <= n.way[q];
-        cost += G.price[q] * k;
+        if (q && !(dance >> q & 1)) for (int j = 0; j < k && j < 3; j++) cost += prices->by[j][q];
+      }
+      for (size_t c = 0; c < b.caps.size() && room; c++) {
+        int k = 0;
+        for (u64 t = b.caps[c].squares; t; t &= t - 1) { const int q = __builtin_ctzll(t); k += 3 - visitsLeft(s, q) + (q == s.pos); }
+        room = k <= n.caps[0][c].most;
       }
       if (!room) continue;
       for (int q = 0; q < 64; q++) cost -= s.z[q];
@@ -371,9 +444,13 @@ struct Solver {
     }
     c.T = s.T - a.T, c.low = a.low;
     if (!ok || s.pos != 63 || a.parts < 15 || !fits(a)) return false;
-    for (int i = 0; i < (int)c.m.size(); i++) if (dance >> c.m[i].q & 1) { int off = 0; for (int k = i; k < min<int>(i + 12, c.m.size()); k++) off += !(dance >> c.m[k].q & 1); if (!off) { c.parts = i + 1; break; } }
-    c.family = families[0];
-    for (int f : families) if (c.m.size() > 2 && (F->list[f].last == c.m[c.m.size() - 2].q || (F->list[f].via == c.m[c.m.size() - 2].q && F->list[f].last == c.m[c.m.size() - 3].q))) c.family = f;
+    // The dance begins on the first dance square after which the knight stays among them, but for hops (up to two in twelve jumps, over one square each)
+    for (int i = 0; i < (int)c.m.size() && !c.parts; i++) if (dance >> c.m[i].q & 1) {
+      int off = 0, row = 0, longest = 0;
+      for (int k = i; k < min<int>(i + 12, c.m.size()); k++) { const bool o = !(dance >> c.m[k].q & 1); off += o, row = o ? row + 1 : 0, longest = max(longest, row); }
+      if (!off || (!hopsOf.empty() && off <= 2 && longest < 2)) c.parts = i + 1;
+    }
+    c.family = familyOf(c);
     return c.parts > 0;
   }
   // A second opinion that does not depend on the network: the old guesses of mergelib.cpp decide the order of the beam. For patterns unlike those of the lessons the network can fail to
@@ -394,29 +471,39 @@ struct Solver {
     for (int q = 0; q < 63; q++) for (int k = 0; k < used[q]; k++) useVisit(s.b0, s.b1, q);
     return s;
   }
-  float waitPrice[64], startLow[64], entryPrice[64], cost[64];
+  float waitPrice[64], startLow[64], entryPrice[64], cost[64][4];
   int16_t z[64];
   int vis[64];
+  // squares for the hops of a dance: one of the best two choices
+  const Families::Family::Pass* passFor(int family, const int16_t* heights) {
+    const Families::Family::Pass* ways[2] = {};
+    const int k = waysToPass(*F, heights, vis, p->up, p->low, 0, F->list[family], ways, 2);
+    return k ? ways[k > 1 && rng(r) % 4 == 0] : nullptr;
+  }
   // the walk search for open groups at these prices, ready to run for one ending
-  bool openWalk(const Duals& d, const Node& n, int family) {
-    const u64 forced = n.forceLow | n.forceUp, twice = changers & dance & ~forced;
+  bool openWalk(const Duals& d, const Node& n, int family, const Families::Family::Pass* way = nullptr) {
+    const u64 forced = n.forceLow | n.forceUp, twice = changers & dance & ~forced, wantTop = topFor(family);
     int any = 0;
     for (int q = 0; q < 64; q++) {
       z[q] = dance >> q & 1 ? (n.forceLow >> q & 1 ? p->low : n.forceUp >> q & 1 ? p->up : wantTop >> q & 1 ? p->low : p->up) : p->at[q];
       vis[q] = dance >> q & 1 ? 3 - used[q] : !q || q == 63 ? 0 : n.walk[q];
-      cost[q] = dance >> q & 1 || q == 63 ? 0 : d.visit[q];
+      for (int v = 0; v < 4; v++) cost[q][v] = dance >> q & 1 || q == 63 || !q ? 0 : d.by[max(0, min(2, 2 - n.walk[q] + max(v, 1)))][q];
       startLow[q] = d.low[q], waitPrice[q] = 0, entryPrice[q] = n.squares >> q & 1 ? -d.at[q] : 1e9f;
       if (n.squares >> q & 1) any = q;
       const int o = 63 - q;
       if (!(dance >> q & 1) && dance >> o & 1) waitPrice[q] = wantTop >> o & 1 ? d.low[o] : -d.low[o];
     }
-    w->net = nets[netWalk >= 0 ? netWalk % nets.size() : rng(r) % nets.size()], w->visitPrice = cost, w->openGroups = true, w->openOpposite = rev64(dance & ~forced & ~twice), w->doubled = twice;
+    w->net = nets[netWalk >= 0 ? netWalk % nets.size() : rng(r) % nets.size()], w->visitStep = cost, w->openGroups = true, w->openOpposite = rev64(dance & ~forced & ~twice), w->doubled = twice;
+    if (F->list[family].m == 31) vis[G8] = min(vis[G8], 1);
     w->waitPrice = waitPrice, w->startLow = startLow, w->entryPrice = entryPrice, w->within = 45;
-    return w->setup(*F, family, z, p->up, p->low, any, vis, 0, 900);
+    w->caps.clear();
+    for (auto& x : n.caps[1]) w->caps.push_back({x.squares, x.most});
+    if (F->list[family].breaks && !(way = way ? way : passFor(family, z))) return false;
+    return w->setup(*F, family, z, p->up, p->low, any, vis, 0, 900, way);
   }
-  void closeWalk() { w->visitPrice = nullptr, w->allEnds = nullptr, w->noise = 0, w->openGroups = false, w->openOpposite = 0, w->doubled = 0, w->waitPrice = w->startLow = w->entryPrice = nullptr; }
+  void closeWalk() { w->alsoEnds.clear(), w->caps.clear(), w->visitPrice = nullptr, w->visitStep = nullptr, w->allEnds = nullptr, w->noise = 0, w->openGroups = false, w->openOpposite = 0, w->doubled = 0, w->waitPrice = w->startLow = w->entryPrice = nullptr; }
   // turns the walks that were found into columns; returns the best value
-  double takeWalks(const Duals& d, const Node& n, int family, vector<Walk2::End>& ends, bool open, u64 low0, int most) {
+  double takeWalks(const Duals& d, const Node& n, int asked, vector<Walk2::End>& ends, bool open, u64 low0, int most) {
     double top = -1e9;
     sort(ends.begin(), ends.end(), [](const Walk2::End& a, const Walk2::End& c) { return a.value > c.value; });
     int kept = 0;
@@ -425,13 +512,15 @@ struct Solver {
       w->choose(e);
       const auto steps = w->steps();
       auto c = make_shared<Column>();
+      const int family = e.family >= 0 ? e.family : asked;
       c->walk = true, c->low = open ? w->firstLow(e) : low0, c->square = w->started, c->family = family;
       State s = boardOf(c->low, c->square), o;
       bool ok = true;
       for (auto& x : steps) { ok = ok && step(s, x.first, x.second, o); if (!ok) break; c->m.push_back({x.first, x.second}), s = o; if (!(dance >> x.second & 1)) ok = visit(c->v, x.second); }
       if (!ok) { badWalks++; continue; }
       c->parts = c->m.size();
-      const u64 key = mixKey(hashHeights(s.z), s.pos + 64 * w->first + 4096 * family, mixKey(s.b0 & dance, s.b1 & dance));
+      const u64 counts = F->list[family].breaks ? ~0ULL : dance;
+      const u64 key = mixKey(hashHeights(s.z), s.pos + 64 * w->first + 4096 * family, mixKey(s.b0 & counts, s.b1 & counts));
       auto it = dances.find(key);
       if (it == dances.end()) {
         struct Done { double best = 0; int first; vector<pair<int, int>> steps() { return {}; } } done;
@@ -455,13 +544,20 @@ struct Solver {
   double findWalks(const Duals& d, const Node& n, int width, float noise) {
     const double t = seconds();
     double top = -1e9;
-    for (int nf = 0; nf < (int)families.size(); nf++) {
-      if (only >= 0 && nf != only) continue;
+    if (only >= (int)endings.size()) only = -1;
+    vector<pair<int, int>> jobs;   // family, the number of its group among those without hops
+    if (oneHop >= 0) jobs.push_back({oneHop, -1});
+    else {
+      for (int nf = 0; nf < (int)endings.size(); nf++) if (only < 0 || nf == only) jobs.push_back({endings[nf][0], nf});
+      for (int k = 0; k < hopJobs && !hopList.empty(); k++) jobs.push_back({hopList[(size_t)(pow(uniform01(r), 2) * hopList.size())], -1});   // rather one of the first
+    }
+    for (auto& [family, nf] : jobs) {
       vector<Walk2::End> ends;
       walkRuns++;
-      if (openWalk(d, n, families[nf])) {
+      if (nf >= 0) w->alsoEnds = endings[nf];
+      if (openWalk(d, n, family)) {
         w->allEnds = &ends, w->noise = noise;
-        if (w->run(width, rng(r), 1) > -1e8 && w->playable) if (const double v = takeWalks(d, n, families[nf], ends, true, 0, 50); v > top) top = v, bestFamily = nf;
+        if (w->run(width, rng(r), 1) > -1e8 && w->playable) if (const double v = takeWalks(d, n, family, ends, true, 0, 50); v > top) { top = v; if (nf >= 0) bestFamily = nf; }
       }
       closeWalk();
     }
@@ -475,23 +571,86 @@ struct Solver {
     for (int q = 0; q < 64; q++) vis[q] = dance >> q & 1 ? 3 - used[q] : !q || q == 63 ? 0 : min<int>(n.walk[q], 3 - times(way.v, q));
     for (int i = 0; i < more; i++) if (const int q = lp.square[rng(r) % lp.square.size()]; q && vis[q] < n.walk[q]) vis[q]++;
     vector<Walk2::End> ends;
-    const int nf = rng(r) % 3 ? bestFamily : (int)(rng(r) % families.size());
+    if (families.empty() && hopList.empty()) return;
+    const int group = endings.empty() ? -1 : rng(r) % 3 && bestFamily < (int)endings.size() ? bestFamily : (int)(rng(r) % endings.size());
+    int family = group < 0 ? -1 : endings[group][0];
+    const Families::Family::Pass* pass = nullptr;
+    if (!hopList.empty() && (family < 0 || rng(r) % 3 == 0)) { family = hopList[(size_t)(pow(uniform01(r), 2) * hopList.size())]; if (!(pass = passFor(family, s.z))) return; }
     walkRuns++;
+    if (F->list[family].m == 31) vis[G8] = min(vis[G8], 1);
+    if (!pass) w->alsoEnds = endings[group];
+    w->caps.clear();
+    for (auto& x : n.caps[1]) w->caps.push_back({x.squares, x.most});
     w->net = plain, w->allEnds = &ends, w->within = 45;
-    if (w->setup(*F, families[nf], s.z, p->up, p->low, way.square, vis, 0, 900) && w->run(width, rng(r), 1) > -1e8 && w->playable) takeWalks(d, n, families[nf], ends, false, way.low, 25);
+    if (w->setup(*F, family, s.z, p->up, p->low, way.square, vis, 0, 900, pass) && w->run(width, rng(r), 1) > -1e8 && w->playable) takeWalks(d, n, family, ends, false, way.low, 25);
     closeWalk();
-    walkSeconds += seconds() - t;
+    walkSeconds += seconds() - t, givenSeconds += seconds() - t;
   }
   // the same question to all networks, with wide beams
-  void askAll(const Duals& d, const Node& n, int ways, int walks, float noise) {
-    for (netWay = 0; netWay < (int)lines.size(); netWay++) findWays(d, n, wayWidth * ways, noise);
-    for (netWalk = 0; netWalk < (int)nets.size(); netWalk++) findWalks(d, n, walkWidth * walks, noise);
+  void askAll(const Duals& d, const Node& n, int ways, int walks, float noise, bool first = false) {
+    checks++;
+    const double t0 = seconds();
+    struct Clock { double t, &sum; int &a, &b, &c; ~Clock() { sum += seconds() - t, a = b = c = -1; } } clock{t0, checkSeconds, netWay, netWalk, oneHop};
+    const double way = first ? 1e9 : bestWay(d, n) + 1, walk = first ? 1e9 : bestWalk(d, n) + 1;   // first: a look at a new pattern, everything is asked
+    for (netWay = 0; netWay < (int)lines.size(); netWay++) if (findWays(d, n, WAY_CHECK * ways, noise) > way) return;
+    for (netWalk = 0; netWalk < (int)nets.size(); netWalk++) if (findWalks(d, n, WALK_CHECK * walks, noise) > walk) return;
     netWay = netWalk = -1;
+    const double t1 = seconds();
+    for (size_t i = 0; i < hopList.size(); i++) if (oneHop = hopList[i]; findWalks(d, n, WALK_CHECK, noise) > walk) { hopSeconds += seconds() - t1; return; }
+    hopSeconds += seconds() - t1;
+    if (!hopRest.empty()) {
+      const double top = bestWalk(d, n);
+      for (int i = 0; i < 16; i++) {
+        const int k = oneHop = hopRest[rng(r) % hopRest.size()];
+        hopRuns++;
+        if (findWalks(d, n, 80, 0) < top - 4) continue;   // as good as the best: from now on it is one of the first
+        hopHits++;
+        lock_guard<mutex> g(p->mu);
+        for (auto& x : p->hops) if (x.second == k) x.first = min(x.first, p->hops[0].first + 1);
+        stable_sort(p->hops.begin(), p->hops.end());
+        readHops();
+      }
+    }
+    oneHop = -1;
+  }
+  static constexpr size_t HOPS_FIRST = 24, HOPS_ALL = 400;
+  void readHops() {
+    hopList.clear(), hopRest.clear();
+    for (size_t i = 0; i < p->hops.size(); i++) (i < HOPS_FIRST ? hopList : hopRest).push_back(p->hops[i].second);
+  }
+  // the first of the two checks: one network, moderate beams, every dance with hops of the list once
+  void quickCheck(const Duals& d, const Node& n) {
+    quickChecks++;
+    const double t = seconds(), way = bestWay(d, n) + 1, walk = bestWalk(d, n) + 1;
+    struct Clock { double t, &sum; int &a, &b; ~Clock() { sum += seconds() - t, a = b = -1; } } clock{t, quickSeconds, netWalk, oneHop};
+    // any improvement is enough: the linear program goes on with it
+    if (findWays(d, n, 2 * WAY_CHECK, 1) > way) return;
+    for (netWalk = 0; netWalk < (int)nets.size(); netWalk++) if (findWalks(d, n, WALK_CHECK, 1) > walk) return;
+    netWalk = -1;
+    for (size_t i = 0; i < hopList.size(); i++) if (oneHop = hopList[i]; findWalks(d, n, 100, 0) > walk) { rotate(hopList.begin(), hopList.begin() + i, hopList.begin() + i + 1); return; }
+  }
+  double bestWay(const Duals& d, const Node& n) const { double top = -1e9; for (auto& c : pool) if (!c->walk && allowed(*c, n)) top = max(top, worth(*c, d)); return top; }
+  long quickChecks = 0;
+  double quickSeconds = 0;
+  double bestWalk(const Duals& d, const Node& n) const { double top = -1e9; for (auto& c : pool) if (c->walk && allowed(*c, n)) top = max(top, worth(*c, d)); return top; }
+  // Which dances with hops are worth it for this pattern? All of them once with a narrow beam at the prices of the root
+  void askHops(const Duals& d, const Node& n, int width) {
+    const auto it = hopsOf.find(hopKey());
+    if (it == hopsOf.end()) return;
+    const double top = bestWalk(d, n);
+    vector<pair<double, int>> v;
+    for (int k : it->second) { oneHop = k, hopRuns++; const double x = findWalks(d, n, width, 0); if (x > -1e8) v.push_back({top - x, k}); hopHits += x > top + .5; }
+    oneHop = -1;
+    sort(v.begin(), v.end());
+    if (v.size() > HOPS_ALL) v.resize(HOPS_ALL);
+    lock_guard<mutex> g(p->mu);
+    p->hops = v, readHops();
+    if (tell) { printf("  %s: %zu dances with hops, %zu possible (the best walk without: %.1f):", p->name.c_str(), it->second.size(), v.size(), top); for (size_t i = 0; i < v.size() && i < 8; i++) printf(" %s %s %+.1f", Families::name(F->list[v[i].second]).c_str(), nm(F->list[v[i].second].last).c_str(), -v[i].first); printf("\n"), fflush(stdout); }
   }
   double boundAt(const Duals& d, const vector<char>& closed) const {
     double way = -1e9, walk = -1e9, all = 0;
     for (size_t i = 0; i < pool.size(); i++) if (!closed[i]) { const double v = worth(*pool[i], d); double& m = pool[i]->walk ? walk : way; m = max(m, v); }
-    for (int q : lp.square) all += 3 * d.visit[q];
+    for (int q : lp.square) all += 3 * d.mean(q);
     return way < -1e8 || walk < -1e8 ? -1e9 : way + walk + all;
   }
   void close(const Node& n, vector<char>& closed) const {
@@ -501,10 +660,10 @@ struct Solver {
   }
   // ---- lessons
   struct WalkLesson {
-    vector<Rival> g; array<float, 64> price, with;
+    vector<Rival> g; float step[64][4]; array<float, 64> wait;   // wait: what a wait that settles an open group costs more
     void write(ostream& f) const {   // for plans/train_sides.py
-      const int32_t head[2] = {(int32_t)g.size(), 4};
-      f.write((const char*)head, 8), f.write((const char*)price.data(), 256), f.write((const char*)with.data(), 256);
+      const int32_t head[2] = {(int32_t)g.size(), 6};
+      f.write((const char*)head, 8), f.write((const char*)step, sizeof step), f.write((const char*)wait.data(), 256);
       for (auto& x : g) { uint16_t q[44]; for (int k = 0; k < 44; k++) q[k] = k < x.n ? x.row[k] : 65535; f.write((const char*)q, sizeof q), f.write((const char*)&x.known, 4), f.write((const char*)&x.weight, 4); }
     }
   };
@@ -533,7 +692,7 @@ struct Solver {
           State whole;
           replay(vector<Move>(way->m.begin(), way->m.begin() + way->parts), whole);
           for (int q = 0; q < 64; q++) c -= x.z[q];
-          for (int q = 1; q < 63; q++) if (!(dance >> q & 1)) c += G.price[q] * (3 - visitsLeft(whole, q) + (q == x.pos));
+          for (int q = 1; q < 63; q++) if (!(dance >> q & 1)) for (int j = 0; j < 3 - visitsLeft(whole, q) + (q == x.pos) && j < 3; j++) c += d.by[j][q];
           x.sc = c, from.push_back(x);
         }
         int lost;
@@ -542,10 +701,18 @@ struct Solver {
         wayTaught++;
       }
     }
-    if (walk) {
+    const Families::Family::Pass* pass = nullptr;   // that the walk to learn from uses
+    if (walk && walk->family >= 0 && F->list[walk->family].breaks) {
+      const auto over = hopSquares(*walk);
+      for (auto& x : F->list[walk->family].passes) if (x.count == (int)over.size() && equal(over.begin(), over.end(), x.q)) pass = &x;
+      if (!pass) walk = nullptr;
+    }
+    if (walk && walk->family >= 0) {
       vector<pair<int, int>> steps;
       for (int i = 0; i < walk->parts; i++) steps.push_back({walk->m[i].w, walk->m[i].q});
-      if (openWalk(d, n, walk->family)) {
+      int asked = walk->family;
+      for (auto& g : endings) if (count(g.begin(), g.end(), asked)) { asked = g[0], w->alsoEnds = g; break; }
+      if (openWalk(d, n, asked, pass)) {
         vector<Walk2::Pos> path;
         const int usual = w->paths;
         w->paths = 8;
@@ -555,7 +722,7 @@ struct Solver {
           static const int widths[] = {25, 50, 50, 100, 200};
           vector<vector<Rival>> groups;
           walkKept += Lab2::follow(*w, path, widths[rng(r) % 5], r, &groups) == 999, walkTaught++;
-          for (auto& g : groups) { walkLessons.push_back({move(g), {}, {}}); for (int q = 0; q < 64; q++) walkLessons.back().price[q] = cost[q], walkLessons.back().with[q] = cost[q] + waitPrice[q]; }
+          for (auto& g : groups) { walkLessons.push_back({move(g), {}, {}}); memcpy(walkLessons.back().step, cost, sizeof cost); for (int q = 0; q < 64; q++) walkLessons.back().wait[q] = w->openOpposite >> q & 1 ? waitPrice[q] : 0; }
         } else {
           notFollowed++;
           if (getenv("WHY")) {   // on which square are the groups exchanged, and how far could the walk be followed?
@@ -570,10 +737,12 @@ struct Solver {
     }
   }
   vector<pair<Duals, Node>> asked;
+  long kinds[5] = {};
   bool lessons = false, drill = false;   // drill: only the lessons matter; the root is worked on until the time is over
   static Duals mix(const Duals& a, const Duals& c, float t) {
     Duals d;
-    for (int q = 0; q < 64; q++) d.visit[q] = t * a.visit[q] + (1 - t) * c.visit[q], d.low[q] = t * a.low[q] + (1 - t) * c.low[q], d.at[q] = t * a.at[q] + (1 - t) * c.at[q];
+    for (int k = 0; k < 3; k++) for (int q = 0; q < 64; q++) d.by[k][q] = t * a.by[k][q] + (1 - t) * c.by[k][q];
+    for (int q = 0; q < 64; q++) d.low[q] = t * a.low[q] + (1 - t) * c.low[q], d.at[q] = t * a.at[q] + (1 - t) * c.at[q];
     return d;
   }
   // Works on one node: returns its bound (below goal(): nothing here) and the branches. until: seconds() at which to stop
@@ -592,16 +761,17 @@ struct Solver {
         p->quick = true, n.bound = -1e9;
         return -1e9;
       }
+      if (families.empty()) askHops(n.center, n, 60);
       findWalks(n.center, n, walkWidth, 0);
       close(n, closed);
       double bound = boundAt(n.center, closed);
       // An end at once needs a clear margin; otherwise the linear program has to say it
       static const double margin = getenv("QUICK") ? atof(getenv("QUICK")) : 100;
-      for (int k = 1; k <= 2 && bound < goal() - margin && !drill && (k == 1 || bound > goal() - 400); k++) askAll(n.center, n, k == 1 ? 1 : 4, k == 1 ? 1 : 4, k == 1), close(n, closed), bound = boundAt(n.center, closed);
+      for (int k = 1; k <= 2 && bound < goal() - margin && !drill && (k == 1 || bound > goal() - 400); k++) askAll(n.center, n, k == 1 ? 1 : 4, k == 1 ? 1 : 4, k == 1, true), close(n, closed), bound = boundAt(n.center, closed);
       if (bound < goal() - margin && !drill) { p->quick = true; n.bound = bound; return bound; }
       // prices of other patterns and plain ones too: what the beams find depends on the prices, and a pool that is too small makes every bound too low
       Duals even;
-      for (int q : lp.square) even.visit[q] = q ? 30 : 0;
+      for (int q : lp.square) even.setAll(q, q ? 25 : 0);
       vector<Duals> starts{n.center, n.center, n.center, even, even};
       for (auto& d : others) starts.push_back(d);
       int number = 0;
@@ -609,7 +779,8 @@ struct Solver {
         static const float levels[] = {.7f, 1.2f, 1.f, 1.f, .7f, 1.f, 1.f, 1.f, 1.f};
         const float level = levels[min(8, number++)];
         Duals d = start;
-        for (int q = 0; q < 64; q++) d.visit[q] *= level * exp(.8f * (float)(uniform01(r) - .5)), d.low[q] += 20 * (float)(uniform01(r) - .5), d.at[q] += 20 * (float)(uniform01(r) - .5);
+        for (int q = 0; q < 64; q++) { const float x = level * exp(.8f * (float)(uniform01(r) - .5)); for (auto& b2 : d.by) b2[q] *= x * exp(.3f * (float)(uniform01(r) - .5)); }
+        for (int q = 0; q < 64; q++) d.low[q] += 20 * (float)(uniform01(r) - .5), d.at[q] += 20 * (float)(uniform01(r) - .5);
         findWays(d, n, wayWidth, 0), findWalks(d, n, walkWidth, 0);
       }
     }
@@ -618,7 +789,9 @@ struct Solver {
     double bound = n.bound, value = 0;
     int still = 0, checked = 0;
     Duals center = n.center;
+    bool hopsAsked = !first || hopsOf.empty() || (drill && !p->hops.empty() && rng(r) % 12);
     for (int round = 0; round < 150; round++) {
+      if (!hopsAsked && (round == 10 || still > 1)) hopsAsked = true, askHops(center, n, 60);
       close(n, closed);
       const double t = seconds();
       lp.solve(closed), value = lp.value;
@@ -628,10 +801,12 @@ struct Solver {
       const bool dead = bound < goal() && (!first || round >= least || bound < goal() - 400), same = value >= bound - 1;
       if (seconds() > until) break;
       if ((dead || same) && !drill) {
-        if (checked >= 2) break;
+        if (checked >= 3) break;
         checked++;
         const size_t before = pool.size();
-        askAll(center, n, checked == 1 ? 2 : 6, checked == 1 ? 2 : 6, checked == 1);
+        if (!hopsAsked || (first && checked != 2 && !hopsOf.empty())) hopsAsked = true, askHops(center, n, checked == 3 ? 120 : 60);   // again, now that the prices are good
+        if (checked == 1) quickCheck(center, n);
+        else askAll(center, n, checked == 2 ? 2 : 6, checked == 2 ? 2 : 6, 0);
         close(n, closed);
         const double again = boundAt(center, closed);
         if (again > bound + 1) { if (dead && again >= goal()) wrong++; checked = 0; continue; }
@@ -641,6 +816,7 @@ struct Solver {
       if (still > (drill ? 25 : 6)) break;
       // The columns at hand already make a mixture above the goal, so this node cannot be closed: branch as soon as the prices are reasonable
       if (!drill && n.depth > 0 && value >= goal() + 1 && (bound - value < 12 || round >= 12)) break;
+      rounds++;
       const Duals d = mix(lp.duals(), center, still == 0 ? .3f : still == 1 ? .5f : still < 4 ? .75f : 1.f);
       const size_t before = pool.size();
       const int wide = still < 2 ? 1 : 3;
@@ -657,6 +833,27 @@ struct Solver {
       if (seen.size() > 24) seen.erase(seen.begin());
       still = here < bound - .5 || pool.size() > before + 5 ? 0 : still + 1;
       if (tell && n.depth == 0) printf("  %s round %d: linear program %.1f, bound %.1f, at the new prices %.1f; %zu columns, best tour %d; %ld walks good, %ld bad\n", p->name.c_str(), round, value, bound, here, pool.size(), best, goodWalks, badWalks), fflush(stdout);
+    }
+    if (first && getenv("DUMP")) {   // all columns, for experiments with other linear programs
+      ofstream f(string(getenv("DUMP")) + to_string(p->number) + ".cols");
+      for (size_t i = 0; i < pool.size(); i++) if (!closed[i]) {
+        const auto& c = *pool[i];
+        f << (c.walk ? "V " : "W ") << c.T << ' ' << hex << c.low << dec << ' ' << c.square << ' ' << worth(c, center);
+        for (int q : lp.square) f << ' ' << times(c.v, q);
+        f << '\n';
+      }
+    }
+    if (first && getenv("SHOW")) {   // the mixture at the root
+      vector<tuple<bool, double, const Column*>> l;
+      for (int i = 0; i < lp.rows; i++) if (const int j = lp.basis[i] - lp.fixedColumns; j >= 0 && lp.x[i] > .004) l.push_back({pool[j]->walk, -lp.x[i], pool[j].get()});
+      sort(l.begin(), l.end());
+      for (auto& [walk, x, c] : l) {
+        printf("  %s %.3f %5d at %s low %016llx visits", walk ? "walk" : "way ", -x, c->T, nm(c->square).c_str(), (unsigned long long)c->low);
+        for (int q : lp.square) if (const int t = times(c->v, q)) printf(" %s%d", nm(q).c_str(), t);
+        if (walk && c->family >= 0) printf(" | %s %s", Families::name(F->list[c->family]).c_str(), nm(F->list[c->family].last).c_str());
+        printf("\n");
+      }
+      fflush(stdout);
     }
     n.center = center, n.bound = min(n.bound, bound);
     // CHECK=1, a test: do halves of known tours (TOURS), which the search does not get, have more to offer at these prices than all that it found?
@@ -686,6 +883,66 @@ struct Solver {
     branch(n, center, closed, children);
     return bound;
   }
+  // Groups of squares for a branch. A way with more than K visits on m squares and a walk with more than 3m-1-K never fit together, but a mixture may have much of both. This looks for the
+  // groups and thresholds where it has most of both (all squares together, or what a local search makes of random groups).
+  struct Group { double score; u64 squares; int most; };
+  vector<Group> groupsFor(const vector<pair<double, const Column*>>* part, size_t wanted) {
+    vector<int> sq;
+    for (int q : lp.square) if (q) sq.push_back(q);
+    const int Z = sq.size(), n = part[0].size() + part[1].size(), ways = part[0].size();
+    vector<vector<int8_t>> t(n, vector<int8_t>(Z));
+    vector<double> x(n);
+    double all[2] = {1e-9, 1e-9};
+    for (int i = 0; i < n; i++) {
+      const auto& [w, c] = i < ways ? part[0][i] : part[1][i - ways];
+      x[i] = w, all[i >= ways] += w;
+      for (int k = 0; k < Z; k++) t[i][k] = times(c->v, sq[k]);
+    }
+    for (int i = 0; i < n; i++) x[i] /= all[i >= ways];
+    double h[2][256];
+    auto judge = [&](const vector<int>& S, int m, int& most) {
+      const int top = 3 * m;
+      fill(h[0], h[0] + top + 2, 0.), fill(h[1], h[1] + top + 2, 0.);
+      for (int i = 0; i < n; i++) h[i >= ways][S[i]] += x[i];
+      for (int s = top - 1; s >= 0; s--) h[0][s] += h[0][s + 1], h[1][s] += h[1][s + 1];   // now: at least s visits
+      double best = -9;
+      for (int K = 0; K < top; K++) { const double p = h[0][K + 1], q = h[1][top - K]; if (p > .02 && q > .02) if (const double v = p + q - 1 + .3 * min(p, q); v > best) best = v, most = K; }
+      return best;
+    };
+    vector<Group> found;
+    set<pair<u64, int>> had;
+    vector<int> S(n), S2(n);
+    for (int start = 0; start < 32; start++) {
+      const double share = start ? uniform01(r) : 1;
+      vector<char> in(Z);
+      int m = 0;
+      for (int k = 0; k < Z; k++) m += in[k] = !start || uniform01(r) < share;
+      if (!m) continue;
+      for (int i = 0; i < n; i++) { S[i] = 0; for (int k = 0; k < Z; k++) if (in[k]) S[i] += t[i][k]; }
+      int most = 0;
+      double now = judge(S, m, most);
+      for (int step = 0; step < 30; step++) {
+        int which = -1, K = 0;
+        double top = now + 1e-6;
+        for (int k = 0; k < Z; k++) {
+          if (in[k] && m == 1) continue;
+          for (int i = 0; i < n; i++) S2[i] = in[k] ? S[i] - t[i][k] : S[i] + t[i][k];
+          int K2 = 0;
+          if (const double v = judge(S2, in[k] ? m - 1 : m + 1, K2); v > top) top = v, which = k, K = K2;
+        }
+        if (which < 0) break;
+        for (int i = 0; i < n; i++) S[i] += in[which] ? -t[i][which] : t[i][which];
+        m += in[which] ? -1 : 1, in[which] ^= 1, now = top, most = K;
+      }
+      if (now < -1) continue;
+      u64 a = 0;
+      for (int k = 0; k < Z; k++) if (in[k]) a |= 1ULL << sq[k];
+      if (had.insert({a, most}).second) found.push_back({now, a, most});
+    }
+    sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.score > b.score; });
+    if (found.size() > wanted) found.resize(wanted);
+    return found;
+  }
   // The branch that is best for the columns known now: both sides should lose much
   void branch(const Node& n, const Duals& d, const vector<char>& closed, vector<Node>& children) {
     vector<pair<double, int>> list[2];
@@ -697,9 +954,11 @@ struct Solver {
     for (int i = 0; i < lp.rows; i++) if (const int j = lp.basis[i] - lp.fixedColumns; j >= 0 && lp.x[i] > 1e-6) part[pool[j]->walk].push_back({lp.x[i], pool[j].get()});
     double most = -1;
     Node a, c;
+    vector<tuple<double, Node, Node>> offers;
     auto offer = [&](double x, double y, auto&& change) {
       const double s = min(min(x, y), 60.) + .15 * min(max(x, y), 120.);
       if (s > most) most = s, a = n, c = n, change(a, c);
+      offers.push_back({s, n, n}), change(get<1>(offers.back()), get<2>(offers.back()));
     };
     for (int q : lp.square) for (int k = 0; k < 3; k++) {
       double more = 0, rich = 0;
@@ -725,9 +984,133 @@ struct Solver {
       auto out = [&](const Column& y) { return y.square != q; };
       offer(drop(false, in) + drop(true, in), drop(false, out) + drop(true, out), [&](Node& l, Node& u) { l.squares = 1ULL << q, u.squares &= ~(1ULL << q); });
     }
+    static const int subsets = getenv("SUBSETS") ? atoi(getenv("SUBSETS")) : 6;   // branches on groups of squares that are tried; 0: none
+    if (subsets && !part[0].empty() && !part[1].empty())
+      for (auto& g : groupsFor(part, subsets)) {
+        Node x = n, y = n;
+        x.caps[0].push_back({g.squares, g.most}), y.caps[1].push_back({g.squares, 3 * PC(g.squares) - 1 - g.most});
+        const double s = 60 + 15 * g.score;
+        if (s > most) most = s, a = x, c = y;
+        offers.push_back({s, x, y});
+      }
     if (most < 0) { if (tell) printf("  nothing to branch on\n"); return; }
+    // The best of these guesses are tried on the columns at hand: how much does the mixture lose on either side? (STRONG=0: only the guesses)
+    static const size_t strong = getenv("STRONG") ? atoi(getenv("STRONG")) : 16;
+    if (strong > 1 && offers.size() > 1) {
+      const size_t k = min(strong, offers.size());
+      partial_sort(offers.begin(), offers.begin() + k, offers.end(), [](auto& x, auto& y) { return get<0>(x) > get<0>(y); });
+      const double t = seconds();
+      vector<int> some;   // the best columns are enough for this
+      vector<char> away(pool.size(), 1);
+      for (auto& l : list) for (size_t i = 0; i < l.size() && i < 1200; i++) some.push_back(l[i].second), away[l[i].second] = 0;
+      for (int i = 0; i < lp.rows; i++) if (const int j = lp.basis[i] - lp.fixedColumns; j >= 0 && lp.x[i] > 1e-6 && away[j]) away[j] = 0, some.push_back(j);
+      lp.solve(away, &some);
+      const double value = lp.value;
+      most = -1;
+      for (size_t i = 0; i < k; i++) {
+        double loss[2];
+        for (int side = 0; side < 2; side++) {
+          const Node& x = side ? get<2>(offers[i]) : get<1>(offers[i]);
+          vector<char> shut = away;
+          vector<int> in;
+          for (int j : some) if (allowed(*pool[j], x)) in.push_back(j); else shut[j] = 1;
+          lp.solve(shut, &in), loss[side] = max(0., value - lp.value);
+        }
+        const double s = min(min(loss[0], loss[1]), 60.) + .15 * min(max(loss[0], loss[1]), 120.) + .02 * get<0>(offers[i]);
+        if (s > most) most = s, a = get<1>(offers[i]), c = get<2>(offers[i]);
+      }
+      branchSeconds += seconds() - t;
+    }
+    if (tell) {
+      const int w = a.caps[0].size() > n.caps[0].size() ? 1 : a.squares != n.squares ? 2 : a.forceLow != n.forceLow ? 3 : 4;
+      kinds[w]++;
+      if (w == 1) printf("  branch: ways at most %d visits on %d squares, or walks at most %d; mixture %.1f\n", a.caps[0].back().most, PC(a.caps[0].back().squares), c.caps[1].back().most, lp.value);
+      if (kinds[0]++ % 10 == 9) printf("  branches: %ld on groups of squares, %ld meeting square, %ld group of a dance square, %ld visits of one square\n", kinds[1], kinds[2], kinds[3], kinds[4]);
+    }
     a.depth = c.depth = n.depth + 1, a.center = c.center = d, a.bound = c.bound = n.bound;
     children = {a, c};
+  }
+  // A dive (DIVE=1): rounds the mixture of the linear program to one board and one split of the visits, step by step. For every step it tries some decisions on the columns at hand and takes one
+  // that costs little, with some luck. No proof: it looks for tours. Returns the number of steps it got down.
+  long diveSteps = 0, diveBoards = 0;   // boards: dives that came down to one board
+  double diveTop = 0;                   // highest mixture on one board
+  int dive(Node n, double until) {
+    vector<char> closed;
+    double value = 0;
+    int fails = 0, steps = 0;
+    Duals d = n.center;
+    auto fresh2 = [&](const Node& x) { closed.clear(), close(x, closed); };
+    // rounds of new columns, until the mixture is good again or there is no hope for that
+    auto generate = [&](const Node& x, int least, int most) {
+      for (int k = 0; k < most; k++) {
+        lp.solve(closed), value = lp.value;
+        if (seconds() > until || (k >= least && value >= best + 3)) return;
+        const Duals now = mix(lp.duals(), d, k & 1 ? .5f : .75f);
+        only = rng(r) % 3 ? bestFamily : -1;
+        findWays(now, x, wayWidth, k > 3), findWalks(now, x, walkWidth, k > 3);
+        only = -1;
+        vector<int> ids;
+        for (int i = 0; i < lp.rows; i++) if (const int j = lp.basis[i] - lp.fixedColumns; j >= 0 && lp.x[i] > .02 && !pool[j]->walk) ids.push_back(j);
+        for (int t = 0; t < 2 && !ids.empty(); t++) { const Col c = pool[ids[rng(r) % ids.size()]]; walksFor(*c, now, x, walkWidth, rng(r) % 3); }
+        d = now, close(x, closed);
+        if (k >= 2 && boundAt(now, closed) < best + 1) break;
+      }
+      lp.solve(closed), value = lp.value;
+    };
+    fresh2(n), generate(n, 4, 8);
+    vector<Node> back;   // where to go if this way ends
+    for (int step = 0; step < 90 && seconds() < until; step++) {
+      if (value < best + 1) {   // nothing longer here
+        if (back.empty() || ++fails > 5) break;
+        n = back.back(), back.pop_back(), fresh2(n), generate(n, 2, 6);
+        continue;
+      }
+      steps++;
+      vector<pair<double, const Column*>> part[2];
+      double all[2] = {1e-9, 1e-9};
+      for (int i = 0; i < lp.rows; i++) if (const int j = lp.basis[i] - lp.fixedColumns; j >= 0 && lp.x[i] > 1e-6) part[pool[j]->walk].push_back({lp.x[i], pool[j].get()}), all[pool[j]->walk] += lp.x[i];
+      if (part[0].empty() || part[1].empty()) { value = 0; continue; }
+      vector<pair<Node, Node>> choice;   // a decision and its opposite
+      int undecided = 0;
+      vector<pair<double, int>> open;
+      for (int o : lp.dancer) if (!((n.forceLow | n.forceUp) >> o & 1)) {
+        double low[2] = {};
+        for (int g = 0; g < 2; g++) for (auto& [x, y] : part[g]) low[g] += x * (y->low >> o & 1) / all[g];
+        const double m = (low[0] + low[1]) / 2;
+        if (m < .02) n.forceUp |= 1ULL << o;
+        else if (m > .98) n.forceLow |= 1ULL << o;
+        else open.push_back({-fabs(m - .5) + .5 * uniform01(r), o}), undecided++;
+      }
+      sort(open.begin(), open.end());
+      for (size_t i = 0; i < open.size() && i < 5; i++) { Node a = n, c = n; a.forceLow |= 1ULL << open[i].second, c.forceUp |= 1ULL << open[i].second; choice.push_back({a, c}), choice.push_back({c, a}); }
+      if (PC(n.squares) > 1) {
+        double here[64] = {};
+        for (int g = 0; g < 2; g++) for (auto& [x, y] : part[g]) here[y->square] += x / all[g] / 2;
+        for (int q = 1; q < 63; q++) if (here[q] > .15 && n.squares >> q & 1) { Node a = n, c = n; a.squares = 1ULL << q, c.squares &= ~(1ULL << q); choice.push_back({a, c}); if (here[q] < .85) choice.push_back({c, a}); }
+      }
+      vector<tuple<double, int, int>> tight;   // visits that both halves want
+      for (int q : lp.square) for (int k = 0; k < 3; k++) {
+        if (n.way[q] <= k || n.walk[q] <= 2 - k) continue;
+        double more = 0, rich = 0;
+        for (auto& [x, y] : part[0]) more += x / all[0] * (times(y->v, q) > k);
+        for (auto& [x, y] : part[1]) rich += x / all[1] * (times(y->v, q) > 2 - k);
+        if (min(more, rich) > .01) tight.push_back({-min(more, rich) * (.4 + uniform01(r)), q, k});
+      }
+      sort(tight.begin(), tight.end());
+      for (size_t i = 0; i < tight.size() && i < 5; i++) { const auto [v, q, k] = tight[i]; Node a = n, c = n; a.way[q] = min<int>(a.way[q], k), c.walk[q] = min<int>(c.walk[q], 2 - k); choice.push_back({a, c}), choice.push_back({c, a}); }
+      const bool one = !undecided && PC(n.squares) == 1;
+      if (one) diveTop = max(diveTop, value);
+      if (choice.empty()) { diveBoards += one; break; }   // whole: the pair has been tried already
+      vector<pair<double, int>> worthOf;
+      for (int i = 0; i < (int)choice.size(); i++) { fresh2(choice[i].first), lp.solve(closed); worthOf.push_back({-lp.value - 4 * uniform01(r), i}); }
+      sort(worthOf.begin(), worthOf.end());
+      const auto& [take, other] = choice[worthOf[0].second];
+      back.push_back(other);
+      n = take, fresh2(n), generate(n, one ? 2 : 1, 7);
+    }
+    diveSteps += steps;
+    n.center = d;
+    return steps;
   }
 };
 thread_local vector<pair<float, int>> Solver::order;
@@ -769,18 +1152,23 @@ int main(int argc, char** argv) {
     for (int q : alone) t += at[q] == up ? 'U' : 'L';
     s += " " + t + " " + to_string(up) + "/" + to_string(low);
     if (dance != USUAL) s += " " + hexOf(dance);
+    if (at[63] == up) s += " h8";
     if (used != usual) { s += " u:"; for (int q = 0; q < 64; q++) for (int k = 0; k < used[q]; k++) s += (s.back() == ':' ? "" : ",") + nm(q); }
     return s;
   };
-  auto addPattern = [&](const int16_t* at, int up, int low, u64 dance, const Used& used) {
+  const int hopBreaks = getenv("HOPS") ? atoi(getenv("HOPS")) : 0;
+  auto boardName = [](u64 l, int q) { char t[40]; snprintf(t, sizeof t, " b:%llx:%s", (unsigned long long)l, nm(q).c_str()); return string(t); };
+  auto addPattern = [&](const int16_t* at, int up, int low, u64 dance, const Used& used, const string& board = "") {
     // With the groups two levels apart a point usually hangs between them (the one opposite the last wait). Every tour that passes such a board stands one level apart after its next wait.
     if (up - low != 1) return;
-    if (PC(dance) != 30 || F.find(dance, 61, 0, 0) + F.find(dance, 45, 0, 0) + F.find(dance, 52, 0, 0) < -2) return;
+    if (PC(dance) != 30 || (!hopBreaks && F.find(dance, 61, 0, 0) + F.find(dance, 45, 0, 0) + F.find(dance, 52, 0, 0) < -2)) return;
     for (int q = 0; q < 64; q++) if (used[q] && !(dance >> q & 1)) return;
-    const string n = nameOf(at, up, low, dance, used);
+    const string n = nameOf(at, up, low, dance, used) + board;
     if (!names.insert(n).second) return;
     auto p = make_unique<Pattern>();
     memcpy(p->at, at, sizeof p->at), p->dance = dance, p->used = used, p->up = up, p->low = low, p->name = n, p->number = patterns.size();
+    if (board.compare(0, 3, " m:") == 0) p->meet = (board[4] - '1') * 8 + board[3] - 'a';
+    else if (!board.empty()) { const size_t c = board.rfind(':'); p->fixed = true, p->boardLow = strtoull(board.c_str() + 3, nullptr, 16), p->boardAt = (board[c + 2] - '1') * 8 + board[c + 1] - 'a'; }
     patterns.push_back(move(p));
   };
   const double least = getenv("LEAST") ? atof(getenv("LEAST")) : 0;
@@ -805,20 +1193,24 @@ int main(int argc, char** argv) {
     string levels, single, between, x;
     if (!(ss >> levels >> single >> between) || levels.size() != 15 || sscanf(between.c_str(), "%d/%d", &up, &low) != 2) return false;
     dance = USUAL, used = usual;
+    int h8 = low;
     while (ss >> x) {
-      if (x.substr(0, 2) == "u:") { used.fill(0); stringstream s2(x.substr(2)); for (string q; getline(s2, q, ',');) used[(q[1] - '1') * 8 + q[0] - 'a']++; }
+      if (x.substr(0, 2) == "b:" || x.substr(0, 2) == "m:") continue;
+      if (x == "h8") h8 = up;
+      else if (x.substr(0, 2) == "u:") { used.fill(0); stringstream s2(x.substr(2)); for (string q; getline(s2, q, ',');) used[(q[1] - '1') * 8 + q[0] - 'a']++; }
       else dance = strtoull(x.c_str(), nullptr, 16);
     }
-    for (int q = 0; q < 64; q++) at[q] = dance >> q & 1 ? 0 : q == 63 ? low : levels[s0.z[q]] == 'U' ? up : low;
+    for (int q = 0; q < 64; q++) at[q] = dance >> q & 1 ? 0 : q == 63 ? h8 : levels[s0.z[q]] == 'U' ? up : low;
     const auto alone = singles(dance, used);
     for (size_t i = 0; i < alone.size() && i < single.size(); i++) at[alone[i]] = single[i] == 'U' ? up : low;   // others go with their level
     return true;
   };
-  auto addNamed = [&](const string& n) { int16_t at[64]; int up, low; u64 d; Used used; if (parsePattern(n, at, up, low, d, used)) addPattern(at, up, low, d, used); };
+  auto addNamed = [&](const string& n) { int16_t at[64]; int up, low; u64 d; Used used; const size_t b = min(n.find(" b:"), n.find(" m:")); if (parsePattern(n, at, up, low, d, used)) addPattern(at, up, low, d, used, b == string::npos ? "" : n.substr(b)); };
   const int spread = getenv("SPREAD") ? atoi(getenv("SPREAD")) : 0;
   const double spreadFrom = getenv("SPREADFROM") ? atof(getenv("SPREADFROM")) : cut - 20;
   // SPREAD=1 or 2: a pattern with a bound of at least SPREADFROM gets its neighbours looked at too: so many levels (or single points) in the other group
   auto spreadOut = [&](const string& name) {
+    if (name.find(" b:") != string::npos || name.find(" m:") != string::npos) return;
     const size_t end = name.find(' ', 16);   // the letters are before that
     auto flip = [](string x, int i) { x[i] = x[i] == 'U' ? 'L' : 'U'; return x; };
     for (size_t i = 0; i < end; i++) {
@@ -845,7 +1237,21 @@ int main(int argc, char** argv) {
     if (getenv("SETS")) { ifstream f(getenv("SETS")); for (string l; getline(f, l);) for (auto& x : given) addNamed(first3(x) + " " + l.substr(0, 16)); }
     if (getenv("USED")) { stringstream ss(getenv("USED")); for (string u; getline(ss, u, ';');) for (auto& x : given) addNamed(x + " u:" + u); }
   }
+  if (getenv("MEET")) {   // every pattern once for each meeting square
+    vector<string> all;
+    for (auto& p : patterns) all.push_back(p->name);
+    patterns.clear();
+    for (auto& x : all) for (int q = 1; q < 63; q++) { stringstream ss(x); string a, b2, c, w; ss >> a >> b2 >> c; u64 dance = USUAL; while (ss >> w) if (w[1] != ':' && w != "h8" && w[0] != 'u') dance = strtoull(w.c_str(), nullptr, 16); if (!(dance >> q & 1)) addNamed(x + " m:" + nm(q)); }
+  }
   printf("%zu patterns, %zu climbs\n", patterns.size(), climbs.size()), fflush(stdout);
+  if (hopBreaks) {
+    set<tuple<u64, int, int>> sets;
+    for (auto& p : patterns) for (int l : {61, 47, 52, 45, 0, 38, 18, 20, G8}) for (int b = 1; b <= hopBreaks; b++) if (p->at[63] != p->up) { if (l != G8) sets.insert({p->dance, l, b}); } else if (l == G8) sets.insert({p->dance | 1ULL << G8, l, b});
+    F.addBreaks({sets.begin(), sets.end()}, threads);
+    for (int k = 0; k < (int)F.list.size(); k++) if (const auto& f = F.list[k]; f.breaks && f.pairA < 0 && f.m == 30 + f.lastUp) Solver::hopsOf[f.squares].push_back(k);
+    for (auto& x : Solver::hopsOf) printf("%016llx: %zu dances with hops\n", x.first, x.second.size());
+    fflush(stdout);
+  }
   // TOURS=FILE[,FILE] (minutes, visits too many, squares, last, moves): their halves are known from the start, for the lessons
   if (getenv("TOURS")) {
     map<string, int> number;
@@ -874,7 +1280,12 @@ int main(int argc, char** argv) {
             const int low = *min_element(n.z, n.z + 64), up = *max_element(n.z, n.z + 64);
             bool two = up - low <= 2 && up > low;
             for (int q = 0; q < 64 && two; q++) two = n.z[q] == up || n.z[q] == low;
-            if (two) if (const auto it = number.find(nameOf(n.z, up, low, dance, usual)); it != number.end() && by[it->second].size() < 600) by[it->second].push_back({m, L});
+            if (two) {
+              const string name = nameOf(n.z, up, low, dance, usual);
+              u64 l = 0;
+              for (u64 t = dance; t; t &= t - 1) if (n.z[__builtin_ctzll(t)] == low) l |= t & -t;
+              for (auto& x : {name, name + boardName(l, u.pos), name + " m:" + nm(u.pos)}) if (const auto it = number.find(x); it != number.end() && by[it->second].size() < 600) by[it->second].push_back({m, L});
+            }
           }
           u = n, u.b0 = u.b1 = ~0ULL;
         }
@@ -891,7 +1302,7 @@ int main(int argc, char** argv) {
   // prices of earlier runs
   mutex mu;
   map<string, Duals> prices;
-  auto readDuals = [&](const string& fn) { ifstream f(fn); for (string l; getline(f, l);) { const size_t bar = l.find('|'); stringstream ss(l); string name; Duals d; if (bar != string::npos) name = l.substr(0, bar - 1), ss.str(l.substr(bar + 1)); else { string a, b2, c; ss >> a >> b2 >> c, name = a + " " + b2 + " " + c; } bool ok = true; for (auto* v : {&d.visit, &d.low, &d.at}) for (float& x : *v) ok = ok && (ss >> x); if (ok) prices[name] = d; } };
+  auto readDuals = [&](const string& fn) { ifstream f(fn); for (string l; getline(f, l);) { const size_t bar = l.find('|'); stringstream ss(l); string name; Duals d; if (bar != string::npos) name = l.substr(0, bar - 1), ss.str(l.substr(bar + 1)); else { string a, b2, c; ss >> a >> b2 >> c, name = a + " " + b2 + " " + c; } vector<float> x; for (float y; ss >> y;) x.push_back(y); if (x.size() == 192) for (int q = 0; q < 64; q++) d.setAll(q, x[q]), d.low[q] = x[64 + q], d.at[q] = x[128 + q]; else if (x.size() == 320) { int i = 0; for (auto* v : d.parts()) for (float& y : *v) y = x[i++]; } else continue; prices[name] = d; } };
   readDuals(out + ".duals");
   if (getenv("DUALS")) readDuals(getenv("DUALS"));
   auto distance = [](const string& a, const string& b2) {
@@ -903,9 +1314,10 @@ int main(int argc, char** argv) {
     for (int k = 0; k < 3; k++) for (size_t i = 0; i < min(u[k].size(), v[k].size()); i++) n += u[k][i] != v[k][i];
     u64 d = USUAL, e = USUAL;
     string c, f;
-    while (x >> w) if (w[0] == 'u') c = w; else d = strtoull(w.c_str(), nullptr, 16);
-    while (y >> w) if (w[0] == 'u') f = w; else e = strtoull(w.c_str(), nullptr, 16);
-    return n + 2 * PC(d ^ e) + 2 * (c != f);
+    int h = 0;
+    while (x >> w) if (w[0] == 'u') c = w; else if (w == "h8") h++; else if (w[1] == ':') continue; else d = strtoull(w.c_str(), nullptr, 16);
+    while (y >> w) if (w[0] == 'u') f = w; else if (w == "h8") h--; else if (w[1] == ':') continue; else e = strtoull(w.c_str(), nullptr, 16);
+    return n + 2 * PC(d ^ e) + 2 * (c != f) + 3 * abs(h);
   };
   const char* lessonFile = getenv("LESSONS");
   ofstream wayFile, walkFile;
@@ -918,7 +1330,8 @@ int main(int argc, char** argv) {
   // STORE=DIR: the best halves of every pattern are kept there, and each run begins with those of all runs before
   const char* store = getenv("STORE");
   auto fileOf = [&](const string& name) { string f = name; for (char& c : f) if (c == ' ' || c == '/' || c == ':' || c == ',') c = '_'; return string(store) + "/" + f + ".txt"; };
-  auto fetch = [&](Pattern& p) {
+  auto fetch = [&](Pattern& p, Solver& s) {
+    s.begin(&p);
     ifstream f(fileOf(p.name));
     for (string l; getline(f, l);) {
       auto c = make_shared<Column>();
@@ -932,6 +1345,7 @@ int main(int argc, char** argv) {
       bool ok = !c->m.empty();
       if (!c->walk) ok = ok && visit(c->v, 0);
       for (auto& x : c->m) if (x.q != 63 && !(p.dance >> x.q & 1)) ok = ok && visit(c->v, x.q);
+      if (ok && c->walk && c->family < 0) c->family = s.familyOf(*c);   // the numbers of dances with hops differ from run to run
       if (ok && p.known.emplace(c->key(), (int)p.columns.size()).second) p.columns.push_back(c);
     }
   };
@@ -942,7 +1356,7 @@ int main(int argc, char** argv) {
     ofstream f(fileOf(p.name) + ".new");
     for (auto& x : l) {
       sort(x.begin(), x.end());
-      for (size_t i = 0; i < x.size() && i < 1200; i++) { const auto& c = *x[i].second; f << (c.walk ? "V " : "W ") << c.T << ' ' << hex << c.low << dec << ' ' << c.square << ' ' << c.parts << ' ' << c.wait << ' ' << c.family << " | " << movesText(c.m) << '\n'; }
+      for (size_t i = 0; i < x.size() && i < 1200; i++) { const auto& c = *x[i].second; f << (c.walk ? "V " : "W ") << c.T << ' ' << hex << c.low << dec << ' ' << c.square << ' ' << c.parts << ' ' << c.wait << ' ' << (c.family >= 0 && F.list[c.family].breaks ? -1 : c.family) << " | " << movesText(c.m) << '\n'; }
     }
     f.close(), rename((fileOf(p.name) + ".new").c_str(), fileOf(p.name).c_str());
   };
@@ -956,6 +1370,64 @@ int main(int argc, char** argv) {
     if (getenv("WAYS")) s->wayWidth = atoi(getenv("WAYS"));
     if (getenv("WALKS")) s->walkWidth = atoi(getenv("WALKS"));
     for (int i = 0; i < 9; i++) rng(s->r);
+    static const bool diving = getenv("DIVE") != nullptr;
+    static atomic<long> dives{0}, steps{0}, boards{0};
+    static atomic<int> diveTop{0};
+    if (diving) while (!stop()) {
+      Pattern* p = patterns[uniform01(s->r) < .5 ? 0 : rng(s->r) % patterns.size()].get();   // the first one gets half of the time
+      {
+        unique_lock<mutex> g(mu);
+        if (!p->started) {
+          p->started = true, p->busy++;
+          if (store && p->columns.empty()) fetch(*p, *s), s->p = nullptr;
+          if (const auto it = prices.find(p->name); it != prices.end()) p->center = it->second; else for (int q = 1; q < 63; q++) p->center.setAll(q, p->dance >> q & 1 ? 0 : 25);
+          g.unlock();
+          s->begin(p);
+          Node n;
+          memset(n.way, 3, sizeof n.way), memset(n.walk, 3, sizeof n.walk), n.squares = ~p->dance & ~(1ULL << 63) & ~1ULL, n.center = p->center;
+          s->load(n), s->findWays(n.center, n, s->wayWidth, 0), s->findWalks(n.center, n, s->walkWidth, 0);
+          if (!Solver::hopsOf.empty()) s->askHops(n.center, n, 60);
+          s->store(n), p->busy--, p->rounds = 1;
+          continue;
+        }
+      }
+      if (!p->rounds) { this_thread::sleep_for(chrono::milliseconds(300)); continue; }
+      if (s->p != p) s->begin(p);
+      Node n;
+      memset(n.way, 3, sizeof n.way), memset(n.walk, 3, sizeof n.walk), n.squares = ~p->dance & ~(1ULL << 63) & ~1ULL;
+      n.center = p->center;
+      const float level = .8f + .5f * (float)uniform01(s->r), spreadBy = 12 * (float)uniform01(s->r);
+      for (int q = 0; q < 64; q++) for (auto& b2 : n.center.by) b2[q] *= level * exp(.6f * (float)(uniform01(s->r) - .5));
+      for (int q = 0; q < 64; q++) n.center.low[q] += spreadBy * (float)(uniform01(s->r) - .5), n.center.at[q] += spreadBy * (float)(uniform01(s->r) - .5);
+      const double t = seconds();
+      s->load(n);
+      const long b0 = s->diveBoards;
+      s->diveTop = 0;
+      steps += s->dive(n, t + 240), dives++, boards += s->diveBoards - b0;
+      if (s->diveTop > diveTop) diveTop = s->diveTop;
+      s->store(n);
+      lock_guard<mutex> g(mu);
+      p->nodes++, allNodes++;
+      if (s->best > p->best) p->best = s->best, p->bestTour = s->bestTour;
+      if (p->best > record) {
+        record = p->best;
+        printf("*** %d minutes: %s\n", record, movesText(p->bestTour).c_str()), fflush(stdout);
+        ofstream(out + ".legal", ios::app) << record << '\t' << movesText(p->bestTour) << '\n';
+      }
+      if (dives % 20 == 0) printf("%ld dives, %.1f steps each, %ld down to one board (highest mixture there %d), %.1f s each; best tour of %s: %d; %zu columns\n", (long)dives, (double)steps / dives, (long)boards, (int)diveTop, (seconds() - t0) * threads / dives, p->name.c_str(), p->best, p->columns.size()), fflush(stdout);
+      if (p->columns.size() > 200000) {   // keep the better half
+        vector<pair<double, Col>> l;
+        lock_guard<mutex> g2(p->mu);
+        for (auto& c : p->columns) l.push_back({-s->worth(*c, p->center) + (c->walk ? 0 : -9000), c});
+        for (int walk = 0; walk < 2; walk++) {
+          vector<pair<double, Col>> part;
+          for (auto& x : l) if (x.second->walk == (bool)walk) part.push_back(x);
+          sort(part.begin(), part.end());
+          if (!walk) p->columns.clear(), p->known.clear();
+          for (size_t i = 0; i < part.size() && i < 50000; i++) if (p->known.emplace(part[i].second->key(), (int)p->columns.size()).second) p->columns.push_back(part[i].second);
+        }
+      }
+    }
     while (!stop()) {
       Pattern* p = nullptr;
       Node n;
@@ -963,7 +1435,8 @@ int main(int argc, char** argv) {
       {
         unique_lock<mutex> g(mu);
         if (s->drill) {   // any pattern, also several threads on one; what they find together makes better teachers
-          p = patterns[rng(s->r) % patterns.size()].get(), first = p->started = true;
+          static const size_t often = getenv("OFTEN") ? atoi(getenv("OFTEN")) : 0;   // the first OFTEN patterns get 40 % of the time
+          p = patterns[rng(s->r) % (often && uniform01(s->r) < .4 ? min(often, patterns.size()) : patterns.size())].get(), first = p->started = true;
           if (!p->busy && p->columns.size() > 25000) p->columns = p->given, p->known.clear();
         }
         // the open node with the highest bound, rather of the pattern at hand; new patterns as long as fewer than a third of the threads work on trees
@@ -980,7 +1453,7 @@ int main(int argc, char** argv) {
         if (waiting && (openNodes == 0 || id % 3 == 0 || rootOnly)) {
           for (auto& x : patterns) if (!x->started) { p = x.get(); break; }
           first = true, p->started = true;
-          if (store && p->columns.empty()) fetch(*p);
+          if (store && p->columns.empty()) fetch(*p, *s), s->p = nullptr;
         }
         if (!p) {
           if (!active && !waiting) { if (!again) return; for (auto& x : patterns) x->started = x->done = x->quick = false, x->open.clear(), x->columns = x->given, x->known.clear(), x->best = 0, x->nodes = 0, x->seconds = 0; continue; }
@@ -992,7 +1465,9 @@ int main(int argc, char** argv) {
           int d = 999;
           const u64 dance = p->dance;
           n.squares = ~dance & ~(1ULL << 63) & ~1ULL;
-          for (int q = 1; q < 63; q++) n.center.visit[q] = dance >> q & 1 ? 0 : 30;
+          if (p->meet) n.squares = 1ULL << p->meet;
+          if (p->fixed) n.squares = 1ULL << p->boardAt, n.forceLow = p->boardLow, n.forceUp = dance & ~p->boardLow;
+          for (int q = 1; q < 63; q++) n.center.setAll(q, dance >> q & 1 ? 0 : 25);
           for (auto& x : prices) if (const int k = distance(x.first, p->name); k < d) d = k, n.center = x.second;
           if (p->known0 && d > 0) n.center = p->center;
           vector<pair<int, const Duals*>> like;
@@ -1002,7 +1477,7 @@ int main(int argc, char** argv) {
           s->others.clear();
           for (size_t i = 0; i < some; i++) s->others.push_back(*like[i].second);
           // prices of another set: squares that have changed sides begin with an average
-          for (int q = 1; q < 63; q++) if (dance >> q & 1) n.center.visit[q] = n.center.at[q] = 0; else { n.center.low[q] = 0; if (d >= 2 && n.center.visit[q] == 0) n.center.visit[q] = 25; }
+          for (int q = 1; q < 63; q++) if (dance >> q & 1) n.center.setAll(q, 0), n.center.at[q] = 0; else { n.center.low[q] = 0; if (d >= 2 && n.center.mean(q) == 0) n.center.setAll(q, 25); }
         } else {
           size_t k = 0;
           for (size_t i = 1; i < p->open.size(); i++) if (p->open[i].bound > p->open[k].bound) k = i;
@@ -1062,14 +1537,14 @@ int main(int argc, char** argv) {
         printf("*** %d minutes: %s\n", record, movesText(p->bestTour).c_str());
         ofstream(out + ".legal", ios::app) << record << '\t' << movesText(p->bestTour) << '\n';
       }
-      if (s->tell) printf(" %s: node %d (depth %d): %.1f, %zu open (highest %.1f), %zu columns, best tour %d; ways %ld runs %.0f s, walks %ld runs %.0f s, lp %.0f s\n", p->name.c_str(), p->nodes, n.depth, bound, p->open.size(), p->top(), p->columns.size(), p->best, s->wayRuns, s->waySeconds, s->walkRuns, s->walkSeconds, s->lpSeconds), fflush(stdout);
+      if (s->tell) printf(" %s: node %d (depth %d): %.1f, %zu open (highest %.1f), %zu columns, best tour %d; ways %ld runs %.0f s, walks %ld runs %.0f s, lp %.0f s, choice of the branch %.0f s; %ld rounds, %ld quick checks %.0f s, %ld checks %.0f s (hops %.0f s), walks for given ways %.0f s\n", p->name.c_str(), p->nodes, n.depth, bound, p->open.size(), p->top(), p->columns.size(), p->best, s->wayRuns, s->waySeconds, s->walkRuns, s->walkSeconds, s->lpSeconds, s->branchSeconds, s->rounds, s->quickChecks, s->quickSeconds, s->checks, s->checkSeconds, s->hopSeconds, s->givenSeconds), fflush(stdout);
       if (s->drill) finished++, p->open.clear();
       else if (p->open.empty() && !p->busy && !p->done) {
         p->done = true, finished++, quick += p->quick;
         ofstream(out + ".txt", ios::app) << fixed << setprecision(1) << p->root << '\t' << (p->seconds > each ? p->last : 0.) << '\t' << p->best << '\t' << p->nodes << '\t' << p->seconds << '\t' << p->name << '\t' << p->columns.size() << '\t' << p->mixture << '\n';
         ofstream f(out + ".duals", ios::app);
         f << p->name << " |";
-        for (auto* v : {&p->center.visit, &p->center.low, &p->center.at}) for (float x : *v) f << ' ' << x;
+        for (auto* v : p->center.parts()) for (float x : *v) f << ' ' << x;
         f << '\n';
         if (store && p->mixture > cut - 250 && p->columns.size() > 50) keep(*p, *s);
         if (!again) p->columns.clear(), p->columns.shrink_to_fit(), p->known.clear();

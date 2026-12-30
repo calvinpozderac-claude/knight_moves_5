@@ -15,6 +15,8 @@ struct Goal {
   int end[64];              // final level of every point outside the dance
   int low, up;
   float price[64], label[64][2], entry[64];
+  float step[64][4];        // price of arriving on a square that has so many visits left; without `stepped` it is `price` for all of them
+  bool stepped = false;
   float perWait, alone;     // guesses: cost of a group that still has to sink, and of a dance square that stands alone
   float mend = 1e9f;        // and of a dance square that is on its way to the wrong group, while its opposite still has to sink: a wait there can lift it
 };
@@ -192,7 +194,7 @@ int merge_beam(unsigned long long dance, const char* starts, const int* ends, in
   vector<Child> v;
   for (int j = 0; j < jumps && !cur.empty(); j++) {
     v.clear();
-    const int tooMany = max(3, 15 - (int)(.45 * j));  // positions with more groups than this are too late
+    const int tooMany = max(3, 15 - (int)(.45 * j)) + 3;  // positions with more groups than this are too late (without the 3 the best known ways stand exactly on this limit, see linebeam.h)
     parallel([&](int mine) {
     auto& v = parts[mine];
     auto& found = founds[mine];
