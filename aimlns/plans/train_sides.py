@@ -148,6 +148,8 @@ def lessons(files, m, most):
             f[sets[fits.argmax(1)]] = -1
             f[~fits.any(1)] = -1
             e[old] = f
+        fine = np.isfinite(p).all((1, 2)) & (np.abs(p) < 150).all((1, 2)) & np.isfinite(k).all(1)      # a linear program without a solution has prices of thousands
+        if not fine.all(): print(f'{(~fine).sum()} of {len(fine)} lessons with impossible prices are left out', flush=True); r, k, w, p, e, g = (x[fine] for x in (r, k, w, p, e, g))
         rows.append(r), known.append(k), weight.append(w), price.append(p), entry.append(e if m.kind == 1 else g)
     return [np.concatenate(x) for x in (rows, known, weight, price, entry)]
 

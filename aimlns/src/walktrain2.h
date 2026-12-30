@@ -64,7 +64,7 @@ struct Lab2 {
     Rival x;
     memset(&x, 0, sizeof x);
     w.rows(s, [&](int r) { x.row[x.n++] = r; });
-    x.known = (s.value + w.known(s) - (w.toll ? w.toll->at(w.nowLevel, s.v0 & ~w.H, s.v1 & ~w.H) : 0)) / 100, x.weight = weight, x.more = s.more;
+    x.known = (s.value + w.known(s) + (w.guide && w.guideAdds ? w.guideShare * (max(-2000.f, w.guide->total(s)) - s.value - w.known(s)) : 0) - (w.toll ? w.toll->at(w.nowLevel, s.v0 & ~w.H, s.v1 & ~w.H) : 0)) / 100, x.weight = weight, x.more = s.more;
     return x;
   }
   static int follow(Walk2& w, const vector<Walk2::Pos>& path, int width, u64& r, vector<vector<Rival>>* out) {

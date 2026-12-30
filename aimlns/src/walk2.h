@@ -116,14 +116,15 @@ struct Walk2 {
   static inline u64 swapOn = getenv("WALK_SWAPON") ? strtoull(getenv("WALK_SWAPON"), nullptr, 16) : ~0ULL;  // squares on which an exchange may be made
   const WalkNet2* net = nullptr;
 
-  struct Also { int family; const Families::Family* f; float loss; unordered_map<u64, Losses2> cache; };
+  struct Also { int family; const Families::Family* f; float loss; };
   vector<Also> also;
+  unordered_map<u64, Losses2> alsoCache;   // for all other endings; it outlives setup()
   Losses2& lossesOf(Also& a, u64 v0, u64 v1, u64 lost) {
-    const u64 x = v0 & H & play, y = v1 & H & play, key = mixKey(x, y, mixKey(lost, 77));
-    auto it = a.cache.find(key);
-    if (it != a.cache.end()) return it->second;
-    if (a.cache.size() > 20000) a.cache.clear();
-    Losses2& c = a.cache[key];
+    const u64 x = v0 & H & play, y = v1 & H & play, key = mixKey(x, y, mixKey(lost, 77 + ((u64)a.family << 8), out0));
+    auto it = alsoCache.find(key);
+    if (it != alsoCache.end()) return it->second;
+    if (alsoCache.size() > 60000) alsoCache.clear();
+    Losses2& c = alsoCache[key];
     fill(c.cost0, c.cost0 + 64, 1e9f);
     int8_t n[64];
     for (int i = 0; i < 64; i++) n[i] = (x >> i & 1) + 2 * (y >> i & 1);
@@ -205,7 +206,7 @@ struct Walk2 {
       const auto& f = F.list[k];
       if (f.squares != H || f.breaks || f.lastUp != fam->lastUp || Families::lowerColour(f) != low1 || k == family) continue;
       if (f.via > 0 && f.via != fam->via && (!(play >> f.via & 1) || !((s0.v0 | s0.v1) >> f.via & 1))) continue;   // with the same square as the first family its visit is put aside already
-      also.push_back({k, &f, 0, {}});
+      also.push_back({k, &f, 0});
       int8_t n[64];
       for (int i = 0; i < 64; i++) n[i] = play >> i & 1 && H >> i & 1 ? (int)(s0.v0 >> i & 1) + 2 * (int)(s0.v1 >> i & 1) : 0;
       float least = 1e9;
@@ -251,6 +252,7 @@ struct Walk2 {
   struct Guide { virtual float total(const Pos& s) const = 0; virtual ~Guide() {} };
   const Guide* guide = nullptr;
   float guideShare = 1;
+  bool guideAdds = false;   // true: the network has learned with the guide: its output comes on top of guideShare parts of the guide and the rest of what is known (lessons: walktrain2.h)
   // Known good walks that stay in the beam to their end, whatever the network thinks of them, as (levels to wait, next square), the last square being the first one of the dance. So the search
   // also looks at everything that differs from one of them in a few jumps. To be set before run(); what cannot be followed any more is dropped.
   struct Seed { int start = 0; vector<pair<int, int>> steps; int k = 0, at = -1; bool waited = false; };
@@ -436,7 +438,15 @@ struct Walk2 {
   struct Losses { float loss, cost0[64]; };
   // what the dance loses with these visits left; lost: squares out of play
   const Losses& losses(u64 v0, u64 v1, u64 lost) {
-    if (cacheOf != fam || cachePass != pass || cacheOut != out0 || cache.size() > 20000) cache.clear(), cacheOf = fam, cachePass = pass, cacheOut = out0;
+    // One table for each family (with its way to pass and the points out of play). Until 2026-12-30 there was only one table, cleared at every change of the family: the linear programs ask for
+    // two or three families in turn, and most of the time of a narrow search went into filling it again.
+    if (cacheOf != fam || cachePass != pass || cacheOut != out0 || !cacheNow) {
+      cacheOf = fam, cachePass = pass, cacheOut = out0;
+      if (caches.size() > 40) caches.clear();
+      cacheNow = &caches[{fam, pass, out0}];
+    }
+    auto& cache = *cacheNow;
+    if (cache.size() > 20000) cache.clear();
     const u64 a = v0 & H & play, b = v1 & H & play;
     const u64 key = mixKey(a, b, mixKey(lost, 77));
     auto it = cache.find(key);
@@ -468,7 +478,7 @@ struct Walk2 {
     c.loss = *min_element(c.cost0, c.cost0 + 64);
     return c;
   }
-  void forget() { cacheOf = nullptr; }  // before the paths of a family change
+  void forget() { cacheOf = nullptr, cacheNow = nullptr, caches.clear(), alsoCache.clear(); }  // before the paths of a family change
   float lossWithout(const Pos& s, int m) {  // one visit less on dance square m
     if (!((s.v0 | s.v1) >> m & 1)) return 1e9;
     u64 a = s.v0, b = s.v1;
@@ -498,7 +508,8 @@ struct Walk2 {
   int8_t deepAt[Pos::DEEP], deepOf[64];  // squares below the lower group at the start; number of a square in that list, or -1
   bool ready = false;
   u64 deepNow(const Pos& s) const { u64 r = 0; for (int k = 0; k < deepCount; k++) if (s.depth[k]) r |= 1ULL << deepAt[k]; return r; }
-  unordered_map<u64, Losses> cache;
+  map<tuple<const Families::Family*, const Families::Family::Pass*, u64>, unordered_map<u64, Losses>> caches;
+  unordered_map<u64, Losses>* cacheNow = nullptr;
   const Families::Family* cacheOf = nullptr;
   const Families::Family::Pass* cachePass = nullptr;
   u64 cacheOut = 0;
@@ -578,8 +589,13 @@ struct Walk2 {
   void push(Pos& t, const Act& a, int from) {
     if (t.gifts > mostGifts || (!caps.empty() && !within_(t.v0, t.v1))) return;
     t.parent = from, t.act = acts.size();
-    t.score = guide && guideShare >= 1 ? 0 : learned(t);
-    if (guide) { const float g = guide->total(t); if (g < -1e5f) return; t.score = guideShare >= 1 ? g : guideShare * g + (1 - guideShare) * t.score; }
+    t.score = guide && !guideAdds && guideShare >= 1 ? 0 : learned(t);
+    if (guide) {
+      const float g = guide->total(t);
+      if (g < -1e5f) return;
+      if (guideAdds) t.score += guideShare * (g - t.value - known(t));
+      else t.score = guideShare >= 1 ? g : guideShare * g + (1 - guideShare) * t.score;
+    }
     if (toll) t.score -= toll->at(nowLevel, t.v0 & ~H, t.v1 & ~H);
     if (noise > 0) rng(noiseState), t.score += noise * (float)((noiseState >> 40) * (1.0 / (1 << 24)));
     acts.push_back(a), next.push_back(t);
