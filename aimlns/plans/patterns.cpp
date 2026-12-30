@@ -542,6 +542,7 @@ struct Solver {
     for (int c = 0; c < t.n; c++) r += t.row(0, c)[t.slot(c, 3 * PC(t.squares[c]) - PC(s.b0 & t.squares[c]) - 2 * PC(s.b1 & t.squares[c]) + (int)(t.squares[c] >> s.pos & 1))];
     return r;
   }
+  int starts = 0;   // for narrow beams: only so many climbs to begin with, the cheapest at these prices (now and then all shapes); 0: two of every shape
   vector<State> firstStates(const Node& n, size_t cheap, size_t others) {
     order.clear();
     for (int i = 0; i < (int)climbs.size(); i++) {
@@ -572,6 +573,7 @@ struct Solver {
       size_t first = 0;
       for (size_t i = 0; i < order.size(); i++) if (auto& h = had[climbs[order[i].second].shape]; h < 2) h++, swap(order[first++], order[i]);
       cheap = first, others = min<size_t>(others, 200);
+      if (starts > 0 && uniform01(r) < .85) cheap = min<size_t>(first, starts), others = min<size_t>(others, starts / 6);
     }
     const size_t k = min<size_t>(order.size(), cheap + others);
     for (size_t i = cheap; i < k; i++) swap(order[i], order[i + rng(r) % (order.size() - i)]);
@@ -2109,7 +2111,7 @@ int main(int argc, char** argv) {
   if (const char* scanFiles = getenv("SCAN")) {
     auto number = [](const char* name, double usual2) { return getenv(name) ? atof(getenv(name)) : usual2; };
     const size_t mostNames = number("SCANMOST", 100000), mostNew = number("SPREADMOST", 0);
-    const double leastValue = number("SCANLEAST", 10000), explore = number("EXPLORE", 150), nearBy = number("NEAR", 45), unit = number("UNIT", 8);
+    const double leastValue = number("SCANLEAST", 10000), explore = number("EXPLORE", 100), nearBy = number("NEAR", 45), unit = number("UNIT", 8);
     const int leastTour = number("LEAST", 10200), margin = number("MARGIN", 40), wayWide = number("WAYS", 500), walkWide = number("WALKS", 200), room = number("ROOM", 400);
     const float lambda = number("LAMBDA", 0), power = number("POWER", 2.5), tired = number("TIRED", .25);
     const bool blindly = getenv("SCANBLIND") != nullptr;
@@ -2277,24 +2279,27 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < f.elite.size() && i < 60; i++) g.foreign.push_back(f.elite[i]);
       }
     };
+    // Every third time a pattern that had no time yet (the most promising first), otherwise the one that may still become the best: its longest tour (or its best pair, 40 minutes less for every visit
+    // too many) and what a pattern usually gains after so much time. The best pattern from nothing: 15 to 200 minutes behind its end after 6 seconds, 15 to 75 after 30, 15 after one to twenty minutes.
+    long picks = 0;
     auto pick = [&]() -> Fitter* {   // caller holds mu
-      Fitter* b2 = nullptr;
-      double high = -1e9;
+      Fitter *b2 = nullptr, *b3 = nullptr;
+      double high = -1e9, high3 = -1e9;
       for (auto& f : fitters) {
         const double t = (f->time + (f->time < 2 ? 2 : unit) * f->busy) / 60;
+        if (f->time < .5) { if (!f->busy && f->prior > high3) high3 = f->prior, b3 = f.get(); continue; }
         double v = max<int>(f->best, f->hope);
-        // before it had any time: what is expected. After a first look (2 seconds) without a single pair a pattern has to wait; the more time it gets, the more its own tours count.
-        if (f->time < 2) v = max<double>(v, f->prior); else if (v < 9000) v = 9700; else if (f->time < 40) v = max(v, f->prior - 100. * f->time / 40);
-        v += explore / sqrt(t + .3);
+        if (v < 9000) v = 9700;
+        v += explore / sqrt(t + .06);
         if (v > high) high = v, b2 = f.get();
       }
-      return b2;
+      return b3 && (!b2 || picks++ % 3 == 0) ? b3 : b2 ? b2 : fitters[0].get();
     };
     vector<thread> th;
     for (int id = 0; id < threads; id++) th.emplace_back([&, id] {
       auto s = make_unique<Solver>();
       for (auto& l : lines) s->lines.push_back(l.get());
-      s->b.net = lines[0].get(), s->F = &F, s->cut = cut, s->r = 7919ULL * (id + 1) + (u64)time(nullptr) * 1000003, s->plain = nets[0].get(), s->hopJobs = 0, s->walksKept = number("KEPT", 24), s->seedCount = 0;
+      s->b.net = lines[0].get(), s->F = &F, s->cut = cut, s->r = 7919ULL * (id + 1) + (u64)time(nullptr) * 1000003, s->plain = nets[0].get(), s->hopJobs = 0, s->walksKept = number("KEPT", 24), s->seedCount = 0, s->starts = number("STARTS", 0);
       for (size_t i = nets.size() > 1; i < nets.size(); i++) s->nets.push_back(nets[i].get());
       for (int i = 0; i < 9; i++) rng(s->r);
       while (!halt) {
