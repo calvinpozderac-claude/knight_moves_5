@@ -25,9 +25,18 @@ struct Column {   // way: moves up to the board, then a wait of `wait` levels; w
 };
 // Prices of the visits by their number: by[k][q] is what the way pays for its visit number k+1 of square q, and the walk for its visit number 3-k. (Rows of the linear program: for every k the
 // ways with more than k visits and the walks with more than 2-k are together at most one. That is sharper than three visits on average.)
+// More conditions of this kind (CUTS=1 in the environment), found where the mixture violates them: ways with more than `most` visits on a group of squares and walks with more than `other` on
+// them (together one more than the squares have) are at most one. Their prices do not belong to single visits; see `Guide`.
+struct Cut {
+  u64 squares = 0; int most = 0, other = 0;
+  bool above(const Three& v, bool walk) const { return PC(v.a & squares) + PC(v.b & squares) + PC(v.c & squares) > (walk ? other : most); }
+  bool operator==(const Cut& c) const { return squares == c.squares && most == c.most; }
+};
 struct Duals {
   array<array<float, 64>, 3> by{};
   array<float, 64> low{}, at{};
+  vector<pair<Cut, float>> cuts;
+  float cutCost(const Three& v, bool walk) const { float r = 0; for (auto& [c, p] : cuts) if (c.above(v, walk)) r += p; return r; }
   float mean(int q) const { return (by[0][q] + by[1][q] + by[2][q]) / 3; }
   void setAll(int q, float x) { for (auto& b : by) b[q] = x; }
   array<array<float, 64>*, 5> parts() { return {&by[0], &by[1], &by[2], &low, &at}; }
@@ -65,7 +74,10 @@ struct Pattern {
 static vector<Climb> climbs;
 
 struct Program {
-  static constexpr int N = 176;
+  static constexpr int CUTS = 240, N = 416;
+  static inline const int cutsMost = min(CUTS, getenv("CUTMOST") ? atoi(getenv("CUTMOST")) : 160);   // so many conditions on groups of squares at a time
+  int base = 0, slots = 0;      // rows without the conditions on groups of squares; the first of their columns: one that fills the row up and one that violates it at a price
+  vector<Cut> cuts;
   static constexpr double VISIT = 80, GROUP = 60, SQUARE = 60;   // minutes for a visit too many, a dance square in different groups, different meeting squares: what the prices can be at most
   int rows = 0, fixedColumns = 0;
   vector<int> square, dancer;
@@ -81,8 +93,8 @@ struct Program {
     for (int q = 0; q < 63; q++) if (rest >> q & 1) { for (int k = 0; k < 3; k++) rowVisit[q][k] = n++; square.push_back(q); }
     for (int q = 0; q < 63; q++) if (dance >> q & 1) rowLow[q] = n++, dancer.push_back(q);
     for (int q : square) if (q) rowAt[q] = n++;
-    rowWay = n++, rowWalk = n++, rows = n;
-    if (rows > N) abort();
+    rowWay = n++, rowWalk = n++, rows = base = n, cuts.clear();
+    if (rows + CUTS > N) abort();
     rhs.assign(rows, 1);
     auto unit = [&](int r, float s, double c) { array<float, N> v{}; v[r] = s; a.push_back(v), cost.push_back(c); };
     basis.assign(rows, -1);
@@ -95,6 +107,8 @@ struct Program {
       else if (one) unit(i, 1, -1e5);
       else { const double c = i < rowLow[dancer[0]] + (int)dancer.size() ? GROUP : SQUARE; unit(i, 1, -c), unit(i, -1, -c); }
     }
+    slots = a.size();
+    for (int i = 0; i < CUTS; i++) unit(base + i, 1, 0), unit(base + i, -1, -VISIT);
     fixedColumns = a.size(), x = rhs, inv.assign(rows * rows, 0), y.assign(rows, 0);
     for (int i = 0; i < rows; i++) inv[i * rows + i] = 1;
   }
@@ -104,7 +118,50 @@ struct Program {
     const float s = c.walk ? -1 : 1;
     for (u64 t = c.low; t; t &= t - 1) v[rowLow[__builtin_ctzll(t)]] = s;
     v[rowAt[c.square]] = s, v[c.walk ? rowWalk : rowWay] = 1;
+    for (size_t i = 0; i < cuts.size(); i++) v[base + i] = cuts[i].above(c.v, c.walk);
     a.push_back(v), cost.push_back(c.T);
+  }
+  bool addCut(const Cut& c, const vector<Col>& pool) {
+    if ((int)cuts.size() >= cutsMost || count(cuts.begin(), cuts.end(), c)) return false;
+    const int r = rows, slot = slots + 2 * cuts.size();
+    for (size_t j = 0; j < pool.size(); j++) a[fixedColumns + j][r] = c.above(pool[j]->v, pool[j]->walk);
+    double have = 0;
+    for (int i = 0; i < rows; i++) have += x[i] * a[basis[i]][r];
+    const double most = 1 + 1e-4 * (1 + (r * 7919 % 101) / 101.);
+    cuts.push_back(c), rows++, rhs.push_back(most), basis.push_back(have <= most ? slot : slot + 1), x.push_back(fabs(most - have)), y.push_back(0), inv.assign(rows * rows, 0);   // solve() begins with refactor()
+    return true;
+  }
+  // conditions that do not matter now make room for others
+  void dropCuts(const vector<Col>& pool) {
+    vector<char> filled(cuts.size(), 0);
+    for (int i = 0; i < rows; i++) if (basis[i] >= slots && basis[i] < fixedColumns && (basis[i] - slots) % 2 == 0 && x[i] > .1) filled[(basis[i] - slots) / 2] = 1;
+    vector<int> stay, place(cuts.size(), -1);
+    for (size_t i = 0; i < cuts.size(); i++) if (!filled[i]) place[i] = stay.size(), stay.push_back(i);
+    if (stay.size() == cuts.size()) return;
+    for (size_t j = 0; j < pool.size(); j++) { auto& v = a[fixedColumns + j]; for (size_t i = 0; i < stay.size(); i++) v[base + i] = v[base + stay[i]]; for (size_t i = stay.size(); i < cuts.size(); i++) v[base + i] = 0; }
+    vector<int> b2; vector<double> x2;
+    for (int i = 0; i < rows; i++) {
+      int k = basis[i];
+      if (k >= slots && k < fixedColumns) { const int c = (k - slots) / 2; if (place[c] < 0) continue; k = slots + 2 * place[c] + (k - slots) % 2; }
+      b2.push_back(k), x2.push_back(x[i]);
+    }
+    vector<Cut> c2;
+    for (int i : stay) c2.push_back(cuts[i]);
+    cuts = c2, basis = b2, x = x2, rows = base + cuts.size(), rhs.resize(rows), y.resize(rows), inv.assign(rows * rows, 0);
+    for (int i = base; i < rows; i++) rhs[i] = 1 + 1e-4 * (1 + (i * 7919 % 101) / 101.);
+  }
+  bool broken = false;
+  long resets = 0;
+  // back to the start: every row is filled by its own column (or violated at a price)
+  void reset() {
+    resets++, broken = false;
+    basis.assign(rows, -1);
+    int k = 0;
+    for (int i = 0; i < base; i++) { basis[i] = k, k += i >= rowWay ? 1 : 2; }
+    for (int i = base; i < rows; i++) basis[i] = slots + 2 * (i - base);
+    x = rhs;
+    fill(inv.begin(), inv.end(), 0.);
+    for (int i = 0; i < rows; i++) inv[i * rows + i] = 1;
   }
   void refactor() {
     const int n = rows;
@@ -113,7 +170,7 @@ struct Program {
     for (int c = 0; c < n; c++) {
       int p = c;
       for (int i = c; i < n; i++) if (fabs(m[i * 2 * n + c]) > fabs(m[p * 2 * n + c])) p = i;
-      if (fabs(m[p * 2 * n + c]) < 1e-12) return;
+      if (fabs(m[p * 2 * n + c]) < 1e-9) { broken = true; return; }
       if (p != c) for (int j = 0; j < 2 * n; j++) swap(m[p * 2 * n + j], m[c * 2 * n + j]);
       const double d = 1 / m[c * 2 * n + c];
       for (int j = c; j < 2 * n; j++) m[c * 2 * n + j] *= d;
@@ -122,13 +179,15 @@ struct Program {
     for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) inv[i * n + j] = m[i * 2 * n + n + j];
     for (int i = 0; i < n; i++) { x[i] = 0; for (int j = 0; j < n; j++) x[i] += inv[i * n + j] * rhs[j]; }
   }
-  void solve(const vector<char>& closed, const vector<int>* some = nullptr) {   // some: only these columns may come in
+  void solve(const vector<char>& closed, const vector<int>* some = nullptr, int steps = 8000) {   // some: only these columns may come in
     const int n = rows, blocks = (n + 15) / 16;
     auto c = [&](int j) { return j >= fixedColumns && closed[j - fixedColumns] ? -2e4 : cost[j]; };
     refactor();
+    auto bad = [&] { if (broken) return true; for (int i = 0; i < n; i++) if (x[i] < -1e-5 || !(fabs(x[i]) < 1e4)) return true; return false; };   // columns that came or went, or lost digits
+    if (bad()) reset();
     vector<double> u(n);
-    for (int it = 0; it < 6000; it++) {
-      if (it % 80 == 79) refactor();
+    for (int it = 0; it < steps; it++) {
+      if (it % 80 == 79) { refactor(); if (bad()) { if (resets > 1000000) break; reset(); } }
       fill(y.begin(), y.end(), 0.);
       for (int i = 0; i < n; i++) if (const double k = c(basis[i])) { const double* v = &inv[i * n]; for (int j = 0; j < n; j++) y[j] += k * v[j]; }
       alignas(64) float yf[N] = {};
@@ -161,11 +220,19 @@ struct Program {
     Duals d;
     for (int q : square) { for (int k = 0; k < 3; k++) d.by[k][q] = max(0., y[rowVisit[q][k]]); if (q) d.at[q] = y[rowAt[q]]; }
     for (int q : dancer) d.low[q] = y[rowLow[q]];
+    for (size_t i = 0; i < cuts.size(); i++) if (y[base + i] > .01) d.cuts.push_back({cuts[i], y[base + i]});
     return d;
   }
 };
 
 struct Solver {
+  // What guides a beam: the prices of single visits (for ways by[k] is that of visit k+1, for walks that of visit 3-k), and what the groups of squares will probably cost in the end (toll.h). The
+  // results are then judged at the true prices.
+  struct Guide {
+    array<array<float, 64>, 3> by{};
+    float cost(const Three& v, bool walk) const { const int w = walk ? 2 : 0; return sumOver(v.a, by[w].data()) + sumOver(v.b, by[1].data()) + sumOver(v.c, by[2 - w].data()); }
+  };
+  Guide guides[2];
   LineBeam b;
   unique_ptr<Walk2> w = make_unique<Walk2>();
   const WalkNet2* plain = nullptr;
@@ -178,6 +245,7 @@ struct Solver {
   int cut = 10383, wayWidth = 700, walkWidth = 300;   // of the beams in the rounds (WAYS, WALKS); the checks before a branch is given up have their own
   static constexpr int WAY_CHECK = 700, WALK_CHECK = 300;
   static inline const double slack = getenv("SLACK") ? atof(getenv("SLACK")) : 3;
+  static inline const bool cutting = getenv("CUTS") != nullptr;
   // d3, e6, e4, d5: where the groups are exchanged; those of them that are dance squares start in both groups
   // (not needed any more: the exchange settles the group of its square by itself, see walk2.h; CHANGERS brings them back)
   static inline const u64 changers = getenv("CHANGERS") ? strtoull(getenv("CHANGERS"), nullptr, 16) : 0;
@@ -269,6 +337,7 @@ struct Solver {
   void load(const Node& n) {
     pool.clear(), known.clear(), places.clear(), fresh.clear();
     lp.start(rest, dance);
+    if (cutting) for (auto& [c, price] : n.center.cuts) if (price > .3) lp.addCut(c, pool);
     vector<Col> all;
     { lock_guard<mutex> g(p->mu); all = p->columns, best = max(best, p->best), readHops(); }
     vector<pair<double, int>> list[2];
@@ -324,7 +393,7 @@ struct Solver {
   }
   float scaleOf(const Duals& d) const { float sum = 0; for (int q : lp.square) sum += d.mean(q); return max(1.f, sum / lp.square.size() / 1.5f); }
   // value of a column at these prices
-  double worth(const Column& c, const Duals& d) const { const int w = c.walk ? 2 : 0; const double x = sumOver(c.v.a, d.by[w].data()) + sumOver(c.v.b, d.by[1].data()) + sumOver(c.v.c, d.by[2 - w].data()), y = sumOver(c.low, d.low.data()) + d.at[c.square]; return c.walk ? c.T - x + y : c.T - x - y; }
+  double worth(const Column& c, const Duals& d) const { const int w = c.walk ? 2 : 0; const double x = sumOver(c.v.a, d.by[w].data()) + sumOver(c.v.b, d.by[1].data()) + sumOver(c.v.c, d.by[2 - w].data()), y = sumOver(c.low, d.low.data()) + d.at[c.square], z = d.cuts.empty() ? 0 : d.cutCost(c.v, c.walk); return c.walk ? c.T - x - z + y : c.T - x - z - y; }
   bool allowed(const Column& c, const Node& n) const {
     if (!(n.squares >> c.square & 1) || (c.low & n.forceUp) || (~c.low & n.forceLow)) return false;
     const int8_t* most = c.walk ? n.walk : n.way;
@@ -332,22 +401,114 @@ struct Solver {
     for (auto& x : n.caps[c.walk]) if (visitsOn(c.v, x.squares) > x.most) return false;
     return true;
   }
+  void guide(const Duals& d, bool walk) {
+    guides[walk].by = d.by;
+    view(d, walk);
+    Toll& t = tolls[walk];
+    t.n = min<int>(d.cuts.size(), Toll::MOST);
+    if (!t.n) return;
+    if (t.table.empty()) t.table.assign((size_t)Toll::LAYERS * Toll::MOST * Toll::STEPS, 0);
+    for (int c = 0; c < t.n; c++) t.squares[c] = d.cuts[c].first.squares, t.most[c] = walk ? d.cuts[c].first.other : d.cuts[c].first.most, t.price[c] = d.cuts[c].second, t.all[c] = 3 * PC(t.squares[c]);
+    vector<pair<double, int>> l;
+    for (int i = 0; i < (int)pool.size(); i++) if (pool[i]->walk == walk) l.push_back({-worth(*pool[i], d), i});
+    const size_t most = min<size_t>(l.size(), 250);
+    if (!most) { t.n = 0; return; }
+    nth_element(l.begin(), l.begin() + most - 1, l.end()), l.resize(most);
+    double top = -1e9;
+    for (auto& x : l) top = max(top, -x.first);
+    vector<int> on[64];
+    for (int c = 0; c < t.n; c++) for (u64 x = t.squares[c]; x; x &= x - 1) on[__builtin_ctzll(x)].push_back(c);
+    static constexpr int L = Toll::LAYERS;
+    vector<float> sum(L * t.n, 0), square(L * t.n, 0), weight(L, 0);
+    vector<int> rest(t.n);
+    for (auto& x : l) {
+      const Column& c = *pool[x.second];
+      const float w = exp((-x.first - top) / 15);
+      // from the end: how many visits come after layer k?
+      fill(rest.begin(), rest.end(), 0);
+      auto note = [&](int k) { if (k < L) { weight[k] += w; for (int i = 0; i < t.n; i++) sum[k * t.n + i] += w * rest[i], square[k * t.n + i] += w * rest[i] * rest[i]; } };
+      int waits = 0;
+      if (walk) for (int i = 0; i < c.parts; i++) waits += c.m[i].w > 0;
+      for (int i = (int)c.m.size() - 1, k = walk ? waits : (int)c.m.size() - c.parts; i >= 0; i--) {
+        if (!walk) { if (i == (int)c.m.size() - 1) note(k); if (i < c.parts) break; }
+        if (const int q = c.m[i].q; q != 63) for (int j : on[q]) rest[j]++;
+        if (!walk) note(--k);
+        else if (i < c.parts && c.m[i].w > 0) note(k--);   // after the wait before this jump
+      }
+      if (walk) note(0);
+    }
+    for (int i = 0; i < t.n; i++) {
+      float mean = 0, spread = .5f;
+      for (int k = 0; k < L; k++) {
+        if (weight[k] > 1e-3f * weight[0]) { mean = sum[k * t.n + i] / weight[k]; spread = sqrt(max(0.f, square[k * t.n + i] / weight[k] - mean * mean) + .15f); }
+        else mean = max(0.f, mean - .3f);   // later than all known ones
+        t.set(k, i, mean, spread);
+      }
+    }
+    t.finish();
+  }
+  Toll tolls[2];
+  // What the networks see as the price of a visit: its own price and its share of the prices of the groups of squares, so that the sum fits best for the columns that are good now. (With the own
+  // prices alone, which go towards zero when the groups carry the costs, the networks think that visits are free.)
+  Guide views[2];
+  void view(const Duals& d, bool walk) {
+    Guide& g = views[walk];
+    g.by = d.by;
+    if (d.cuts.empty()) return;
+    vector<pair<double, int>> l;
+    for (int i = 0; i < (int)pool.size(); i++) if (pool[i]->walk == walk) l.push_back({-worth(*pool[i], d), i});
+    const size_t most = min<size_t>(l.size(), 900);
+    if (most < 60) return;
+    nth_element(l.begin(), l.begin() + most - 1, l.end()), l.resize(most);
+    double top = -1e9;
+    for (auto& x : l) top = max(top, -x.first);
+    const int S = lp.square.size(), M = 3 * S;
+    vector<double> A(M * M, 0), b2(M, 0), mean(M, 0);
+    vector<vector<int>> on(l.size());
+    vector<double> weight(l.size()), y(l.size());
+    double sum = 0, middle = 0;
+    for (size_t i = 0; i < l.size(); i++) {
+      const Column& c = *pool[l[i].second];
+      weight[i] = exp((-l[i].first - top) / 20), y[i] = d.cutCost(c.v, walk), sum += weight[i], middle += weight[i] * y[i];
+      for (int j = 0; j < S; j++) for (int k = 0, t = times(c.v, lp.square[j]); k < t; k++) on[i].push_back(3 * j + k), mean[3 * j + k] += weight[i];
+    }
+    middle /= sum;
+    for (double& x : mean) x /= sum;
+    for (size_t i = 0; i < l.size(); i++) for (int u : on[i]) { b2[u] += weight[i] * (y[i] - middle); double* row = &A[u * M]; for (int v : on[i]) row[v] += weight[i]; }
+    for (int u = 0; u < M; u++) { for (int v = 0; v < M; v++) A[u * M + v] -= sum * mean[u] * mean[v]; A[u * M + u] += .02 * sum + .5; }
+    // Cholesky
+    for (int i = 0; i < M; i++) for (int j = 0; j <= i; j++) { double x = A[i * M + j]; for (int k = 0; k < j; k++) x -= A[i * M + k] * A[j * M + k]; A[i * M + j] = i == j ? sqrt(max(x, 1e-9)) : x / A[j * M + j]; }
+    for (int i = 0; i < M; i++) { double x = b2[i]; for (int k = 0; k < i; k++) x -= A[i * M + k] * b2[k]; b2[i] = x / A[i * M + i]; }
+    for (int i = M - 1; i >= 0; i--) { double x = b2[i]; for (int k = i + 1; k < M; k++) x -= A[k * M + i] * b2[k]; b2[i] = x / A[i * M + i]; }
+    for (int j = 0; j < S; j++) if (const int q = lp.square[j]; q) for (int k = 0; k < 3; k++) { float& x = g.by[walk ? 2 - k : k][q]; x = max(0.f, x + (float)b2[3 * j + k]); }
+  }
   void setGoal(const Duals& d, const Node& n) {
+    guide(d, false);
+    const Guide& e = guides[0];
     for (int q = 0; q < 64; q++) {
       const bool has = q && q < 63 && !(dance >> q & 1);
       G.price[q] = has ? d.mean(q) : 0, G.stepped = true;
-      for (int v = 0; v < 4; v++) G.step[q][v] = has ? d.by[max(0, min(2, n.way[q] - max(v, 1)))][q] : 0;   // visits that a branch does not allow are gone from the start
+      for (int v = 0; v < 4; v++) G.step[q][v] = has ? e.by[max(0, min(2, n.way[q] - max(v, 1)))][q] : 0, G.view[q][v] = has ? views[0].by[max(0, min(2, n.way[q] - max(v, 1)))][q] : 0;   // visits that a branch does not allow are gone from the start
       G.label[q][0] = G.label[q][1] = 0;
       if (dance >> q & 1) { if (n.forceLow >> q & 1) G.label[q][0] = 2000; else if (n.forceUp >> q & 1) G.label[q][1] = 2000; else G.label[q][1] = d.low[q]; }
       G.entry[q] = n.squares >> q & 1 ? d.at[q] : 1e9f;
     }
-    prices = &d;
+    prices = &guides[0];
     b.caps.clear();
     for (auto& x : n.caps[0]) { int all = 0; for (u64 t = x.squares; t; t &= t - 1) all += n.way[__builtin_ctzll(t)]; b.caps.push_back({x.squares, all - x.most}); }
+    b.toll = tolls[0].n ? &tolls[0] : nullptr;
+    for (int c = 0; c < tolls[0].n; c++) { int all = 0; for (u64 t = tolls[0].squares[c]; t; t &= t - 1) all += n.way[__builtin_ctzll(t)]; tolls[0].all[c] = all; }
     b.G = G, b.gift = 0, b.mostGifts = 0, b.scale = scaleOf(d), b.loose = 0, b.someone = false;
   }
   static thread_local vector<pair<float, int>> order;
-  const Duals* prices = nullptr;   // those of setGoal
+  const Guide* prices = nullptr;   // those of setGoal
+  // expected price of the groups of squares after a climb
+  float tollOf(const State& s) const {
+    const Toll& t = tolls[0];
+    float r = 0;
+    for (int c = 0; c < t.n; c++) r += t.row(0, c)[t.slot(c, 3 * PC(t.squares[c]) - PC(s.b0 & t.squares[c]) - 2 * PC(s.b1 & t.squares[c]) + (int)(t.squares[c] >> s.pos & 1))];
+    return r;
+  }
   vector<State> firstStates(const Node& n, size_t cheap, size_t others) {
     order.clear();
     for (int i = 0; i < (int)climbs.size(); i++) {
@@ -365,6 +526,7 @@ struct Solver {
         room = k <= n.caps[0][c].most;
       }
       if (!room) continue;
+      if (b.toll) cost += tollOf(s);
       for (int q = 0; q < 64; q++) cost -= s.z[q];
       order.push_back({cost, i});
     }
@@ -372,7 +534,7 @@ struct Solver {
     const size_t k = min<size_t>(order.size(), cheap + others);
     for (size_t i = cheap; i < k; i++) swap(order[i], order[i + rng(r) % (order.size() - i)]);
     vector<State> from;
-    for (size_t i = 0; i < k; i++) from.push_back(taken(climbs[order[i].second].s, n)), from.back().sc = order[i].first;
+    for (size_t i = 0; i < k; i++) from.push_back(taken(climbs[order[i].second].s, n)), from.back().sc = order[i].first - (b.toll ? tollOf(climbs[order[i].second].s) : 0);   // the beam adds it itself
     return from;
   }
   State taken(State s, const Node& n) const {   // the visits that a branch does not allow are gone from the start
@@ -390,7 +552,15 @@ struct Solver {
     if (!from.empty()) {
       b.run(from, width, 40, 1e9, r, noise, 1500);
       vector<pair<double, u64>> list;
-      for (auto& f : b.found) if (const auto& y = f.second; !(y.low & n.forceUp) && !(~y.low & n.forceLow)) list.push_back({-(y.T - (double)(y.cost + y.gain)), f.first});
+      for (auto& f : b.found) if (const auto& y = f.second; !(y.low & n.forceUp) && !(~y.low & n.forceLow)) {
+        double value = y.T - (double)(y.cost + y.gain);
+        if (!d.cuts.empty()) {
+          Three v;
+          for (int q : lp.square) if (q) for (int m = n.way[q] - (int)(y.b0 >> q & 1) - 2 * (int)(y.b1 >> q & 1) + (q == y.end); m > 0; m--) visit(v, q);
+          value += guides[0].cost(v, false) - d.cutCost(v, false) - sumOver(v.a, d.by[0].data()) - sumOver(v.b, d.by[1].data()) - sumOver(v.c, d.by[2].data());
+        }
+        list.push_back({-value, f.first});
+      }
       sort(list.begin(), list.end());
       int added = 0;
       for (auto& [value, k] : list) {
@@ -471,7 +641,7 @@ struct Solver {
     for (int q = 0; q < 63; q++) for (int k = 0; k < used[q]; k++) useVisit(s.b0, s.b1, q);
     return s;
   }
-  float waitPrice[64], startLow[64], entryPrice[64], cost[64][4];
+  float waitPrice[64], startLow[64], entryPrice[64], cost[64][4], seen_[64][4];   // seen_: what the network is told
   int16_t z[64];
   int vis[64];
   // squares for the hops of a dance: one of the best two choices
@@ -481,19 +651,22 @@ struct Solver {
     return k ? ways[k > 1 && rng(r) % 4 == 0] : nullptr;
   }
   // the walk search for open groups at these prices, ready to run for one ending
+  const float* guideOf = nullptr;   // the prices that guides[1] was made for; findWalks and teach begin anew
   bool openWalk(const Duals& d, const Node& n, int family, const Families::Family::Pass* way = nullptr) {
     const u64 forced = n.forceLow | n.forceUp, twice = changers & dance & ~forced, wantTop = topFor(family);
+    if (guideOf != d.by[0].data()) guide(d, true), guideOf = d.by[0].data();
+    w->toll = tolls[1].n ? &tolls[1] : nullptr;
     int any = 0;
     for (int q = 0; q < 64; q++) {
       z[q] = dance >> q & 1 ? (n.forceLow >> q & 1 ? p->low : n.forceUp >> q & 1 ? p->up : wantTop >> q & 1 ? p->low : p->up) : p->at[q];
       vis[q] = dance >> q & 1 ? 3 - used[q] : !q || q == 63 ? 0 : n.walk[q];
-      for (int v = 0; v < 4; v++) cost[q][v] = dance >> q & 1 || q == 63 || !q ? 0 : d.by[max(0, min(2, 2 - n.walk[q] + max(v, 1)))][q];
+      for (int v = 0; v < 4; v++) { const int k = max(0, min(2, 2 - n.walk[q] + max(v, 1))); const bool has = !(dance >> q & 1) && q && q != 63; cost[q][v] = has ? guides[1].by[k][q] : 0, seen_[q][v] = has ? views[1].by[k][q] : 0; }
       startLow[q] = d.low[q], waitPrice[q] = 0, entryPrice[q] = n.squares >> q & 1 ? -d.at[q] : 1e9f;
       if (n.squares >> q & 1) any = q;
       const int o = 63 - q;
       if (!(dance >> q & 1) && dance >> o & 1) waitPrice[q] = wantTop >> o & 1 ? d.low[o] : -d.low[o];
     }
-    w->net = nets[netWalk >= 0 ? netWalk % nets.size() : rng(r) % nets.size()], w->visitStep = cost, w->openGroups = true, w->openOpposite = rev64(dance & ~forced & ~twice), w->doubled = twice;
+    w->net = nets[netWalk >= 0 ? netWalk % nets.size() : rng(r) % nets.size()], w->visitStep = cost, w->viewStep = seen_, w->openGroups = true, w->openOpposite = rev64(dance & ~forced & ~twice), w->doubled = twice;
     if (F->list[family].m == 31) vis[G8] = min(vis[G8], 1);
     w->waitPrice = waitPrice, w->startLow = startLow, w->entryPrice = entryPrice, w->within = 45;
     w->caps.clear();
@@ -501,7 +674,7 @@ struct Solver {
     if (F->list[family].breaks && !(way = way ? way : passFor(family, z))) return false;
     return w->setup(*F, family, z, p->up, p->low, any, vis, 0, 900, way);
   }
-  void closeWalk() { w->alsoEnds.clear(), w->caps.clear(), w->visitPrice = nullptr, w->visitStep = nullptr, w->allEnds = nullptr, w->noise = 0, w->openGroups = false, w->openOpposite = 0, w->doubled = 0, w->waitPrice = w->startLow = w->entryPrice = nullptr; }
+  void closeWalk() { w->toll = nullptr, w->alsoEnds.clear(), w->caps.clear(), w->visitPrice = nullptr, w->visitStep = nullptr, w->viewStep = nullptr, w->allEnds = nullptr, w->noise = 0, w->openGroups = false, w->openOpposite = 0, w->doubled = 0, w->waitPrice = w->startLow = w->entryPrice = nullptr; }
   // turns the walks that were found into columns; returns the best value
   double takeWalks(const Duals& d, const Node& n, int asked, vector<Walk2::End>& ends, bool open, u64 low0, int most) {
     double top = -1e9;
@@ -544,6 +717,7 @@ struct Solver {
   double findWalks(const Duals& d, const Node& n, int width, float noise) {
     const double t = seconds();
     double top = -1e9;
+    guideOf = nullptr;
     if (only >= (int)endings.size()) only = -1;
     vector<pair<int, int>> jobs;   // family, the number of its group among those without hops
     if (oneHop >= 0) jobs.push_back({oneHop, -1});
@@ -630,6 +804,24 @@ struct Solver {
     for (size_t i = 0; i < hopList.size(); i++) if (oneHop = hopList[i]; findWalks(d, n, 100, 0) > walk) { rotate(hopList.begin(), hopList.begin() + i, hopList.begin() + i + 1); return; }
   }
   double bestWay(const Duals& d, const Node& n) const { double top = -1e9; for (auto& c : pool) if (!c->walk && allowed(*c, n)) top = max(top, worth(*c, d)); return top; }
+  // the best walks for exactly the visits that a way leaves, for every group of endings and some dances with hops
+  void judge(const Column& way, const Node& n, int width, int hops) {
+    const State s = boardOf(way.low, way.square);
+    Duals none;
+    auto run = [&](int family, const vector<int>* group) {
+      for (int q = 0; q < 64; q++) vis[q] = dance >> q & 1 ? 3 - used[q] : !q || q == 63 ? 0 : 3 - times(way.v, q);
+      if (F->list[family].m == 31) vis[G8] = min(vis[G8], 1);
+      const Families::Family::Pass* pass = nullptr;
+      if (F->list[family].breaks && !(pass = passFor(family, s.z))) return;
+      if (group) w->alsoEnds = *group;
+      vector<Walk2::End> ends;
+      w->net = plain, w->allEnds = &ends, w->within = 45;
+      if (w->setup(*F, family, s.z, p->up, p->low, way.square, vis, 0, 900, pass) && w->run(width, rng(r), 1) > -1e8 && w->playable) takeWalks(none, n, family, ends, false, way.low, 25);
+      closeWalk();
+    };
+    for (auto& g : endings) run(g[0], &g);
+    if (hops) if (const auto it = hopsOf.find(hopKey()); it != hopsOf.end()) for (int k = 0; k < hops; k++) run(it->second[rng(r) % it->second.size()], nullptr);
+  }
   long quickChecks = 0;
   double quickSeconds = 0;
   double bestWalk(const Duals& d, const Node& n) const { double top = -1e9; for (auto& c : pool) if (c->walk && allowed(*c, n)) top = max(top, worth(*c, d)); return top; }
@@ -651,6 +843,7 @@ struct Solver {
     double way = -1e9, walk = -1e9, all = 0;
     for (size_t i = 0; i < pool.size(); i++) if (!closed[i]) { const double v = worth(*pool[i], d); double& m = pool[i]->walk ? walk : way; m = max(m, v); }
     for (int q : lp.square) all += 3 * d.mean(q);
+    for (auto& [c, price] : d.cuts) all += price;
     return way < -1e8 || walk < -1e8 ? -1e9 : way + walk + all;
   }
   void close(const Node& n, vector<char>& closed) const {
@@ -671,6 +864,13 @@ struct Solver {
   vector<WalkLesson> walkLessons;
   long wayTaught = 0, walkTaught = 0, walkKept = 0, notFollowed = 0;
   void teach(const Duals& d, const Node& n) {
+    // TEACHER=WIDTH: a wide look first, so that the lesson is not just what the narrow beams have found themselves
+    static const int teacher = getenv("TEACHER") ? atoi(getenv("TEACHER")) : 0;
+    if (teacher) {
+      findWays(d, n, teacher * 3 / 2, 0);
+      if (!hopList.empty() && rng(r) % 2) oneHop = hopList[(size_t)(pow(uniform01(r), 2) * hopList.size())];   // half of the lessons are about a dance with hops
+      findWalks(d, n, teacher, 0), oneHop = -1;
+    }
     const Column *way = nullptr, *walk = nullptr;
     double vw = -1e9, vk = -1e9;
     for (auto& c : pool) if (const double v = worth(*c, d); v > (c->walk ? vk : vw) && allowed(*c, n)) (c->walk ? vk : vw) = v, (c->walk ? walk : way) = c.get();
@@ -692,7 +892,7 @@ struct Solver {
           State whole;
           replay(vector<Move>(way->m.begin(), way->m.begin() + way->parts), whole);
           for (int q = 0; q < 64; q++) c -= x.z[q];
-          for (int q = 1; q < 63; q++) if (!(dance >> q & 1)) for (int j = 0; j < 3 - visitsLeft(whole, q) + (q == x.pos) && j < 3; j++) c += d.by[j][q];
+          for (int q = 1; q < 63; q++) if (!(dance >> q & 1)) for (int j = 0; j < 3 - visitsLeft(whole, q) + (q == x.pos) && j < 3; j++) c += guides[0].by[j][q];
           x.sc = c, from.push_back(x);
         }
         int lost;
@@ -712,6 +912,7 @@ struct Solver {
       for (int i = 0; i < walk->parts; i++) steps.push_back({walk->m[i].w, walk->m[i].q});
       int asked = walk->family;
       for (auto& g : endings) if (count(g.begin(), g.end(), asked)) { asked = g[0], w->alsoEnds = g; break; }
+      guideOf = nullptr;
       if (openWalk(d, n, asked, pass)) {
         vector<Walk2::Pos> path;
         const int usual = w->paths;
@@ -722,7 +923,7 @@ struct Solver {
           static const int widths[] = {25, 50, 50, 100, 200};
           vector<vector<Rival>> groups;
           walkKept += Lab2::follow(*w, path, widths[rng(r) % 5], r, &groups) == 999, walkTaught++;
-          for (auto& g : groups) { walkLessons.push_back({move(g), {}, {}}); memcpy(walkLessons.back().step, cost, sizeof cost); for (int q = 0; q < 64; q++) walkLessons.back().wait[q] = w->openOpposite >> q & 1 ? waitPrice[q] : 0; }
+          for (auto& g : groups) { walkLessons.push_back({move(g), {}, {}}); memcpy(walkLessons.back().step, seen_, sizeof seen_); for (int q = 0; q < 64; q++) walkLessons.back().wait[q] = w->openOpposite >> q & 1 ? waitPrice[q] : 0; }
         } else {
           notFollowed++;
           if (getenv("WHY")) {   // on which square are the groups exchanged, and how far could the walk be followed?
@@ -736,6 +937,14 @@ struct Solver {
       closeWalk();
     }
   }
+  // SAMPLES=FILE: some of the questions that come up (prices and restrictions) are written there; BENCH=FILE measures networks and widths on them, see main
+  static void writeSample(ostream& f, const string& name, Duals d, const Node& n) {
+    f << name << " |";
+    for (auto* v : d.parts()) for (float x : *v) f << ' ' << x;
+    f << " |" << hex << ' ' << n.forceLow << ' ' << n.forceUp << ' ' << n.squares << dec;
+    for (int q = 0; q < 64; q++) f << ' ' << (int)n.way[q] << ' ' << (int)n.walk[q];
+    f << '\n';
+  }
   vector<pair<Duals, Node>> asked;
   long kinds[5] = {};
   bool lessons = false, drill = false;   // drill: only the lessons matter; the root is worked on until the time is over
@@ -743,6 +952,11 @@ struct Solver {
     Duals d;
     for (int k = 0; k < 3; k++) for (int q = 0; q < 64; q++) d.by[k][q] = t * a.by[k][q] + (1 - t) * c.by[k][q];
     for (int q = 0; q < 64; q++) d.low[q] = t * a.low[q] + (1 - t) * c.low[q], d.at[q] = t * a.at[q] + (1 - t) * c.at[q];
+    for (auto* from : {&a, &c}) for (auto& [x, price] : from->cuts) {
+      const float part = price * (from == &a ? t : 1 - t);
+      auto it = find_if(d.cuts.begin(), d.cuts.end(), [&](auto& y) { return y.first == x; });
+      if (it != d.cuts.end()) it->second += part; else if (part > .02) d.cuts.push_back({x, part});
+    }
     return d;
   }
   // Works on one node: returns its bound (below goal(): nothing here) and the branches. until: seconds() at which to stop
@@ -795,6 +1009,7 @@ struct Solver {
       close(n, closed);
       const double t = seconds();
       lp.solve(closed), value = lp.value;
+      for (int k = 0; k < 4 && separate(); k++) lp.solve(closed), value = lp.value;
       lpSeconds += seconds() - t;
       bound = 1e9;
       for (auto& d : seen) if (const double b2 = boundAt(d, closed); b2 < bound) bound = b2, center = d;
@@ -832,7 +1047,7 @@ struct Solver {
       seen.push_back(d);
       if (seen.size() > 24) seen.erase(seen.begin());
       still = here < bound - .5 || pool.size() > before + 5 ? 0 : still + 1;
-      if (tell && n.depth == 0) printf("  %s round %d: linear program %.1f, bound %.1f, at the new prices %.1f; %zu columns, best tour %d; %ld walks good, %ld bad\n", p->name.c_str(), round, value, bound, here, pool.size(), best, goodWalks, badWalks), fflush(stdout);
+      if (tell && n.depth == 0) printf("  %s round %d: linear program %.1f, bound %.1f, at the new prices %.1f; %zu columns, best tour %d; %ld walks good, %ld bad; %zu conditions on groups of squares\n", p->name.c_str(), round, value, bound, here, pool.size(), best, goodWalks, badWalks, lp.cuts.size()), fflush(stdout);
     }
     if (first && getenv("DUMP")) {   // all columns, for experiments with other linear programs
       ofstream f(string(getenv("DUMP")) + to_string(p->number) + ".cols");
@@ -870,6 +1085,38 @@ struct Solver {
         for (int k = 0; k < 2; k++) if (could[k] > have[k] + .5) { const double x = min(200., could[k] - have[k]); gap[k] += x, miss[k]++; if (x > worst[k]) worst[k] = x, what[k] = c0[k]; }
       }
       printf("  check %s depth %d: %zu prices; ways missed at %d (%.1f minutes on average, at most %.1f), walks at %d (%.1f, %.1f); linear program %.1f, bound %.1f\n", p->name.c_str(), n.depth, seen.size(), miss[0], miss[0] ? gap[0] / miss[0] : 0., worst[0], miss[1], miss[1] ? gap[1] / miss[1] : 0., worst[1], value, bound), fflush(stdout);
+      // LOST=1: where does the beam lose the best known walk?
+      if (getenv("LOST") && what[1]) {
+        const Column* c = what[1];
+        const Duals d = seen.back();
+        guideOf = nullptr;
+        for (int width : {50, 100, 300, 1000, 3000}) { netWalk = 0; printf("  width %d finds %.1f;", width, findWalks(d, n, width, 0)); }
+        netWalk = -1;
+        printf(" the known walk has %.1f (minutes %d, price of its groups of squares %.1f)\n", worth(*c, d), c->T, d.cutCost(c->v, true));
+        int asked = c->family;
+        for (auto& g : endings) if (count(g.begin(), g.end(), asked)) { asked = g[0], w->alsoEnds = g; break; }
+        guideOf = nullptr;
+        vector<pair<int, int>> steps;
+        for (int i = 0; i < c->parts; i++) steps.push_back({c->m[i].w, c->m[i].q});
+        if (asked >= 0 && openWalk(d, n, asked)) {
+          vector<Walk2::Pos> path;
+          const int usual = w->paths;
+          w->paths = 8;
+          const bool can = Lab2::translate(*w, steps, c->square, 1, path, c->low);
+          w->paths = usual;
+          if (!can) printf("  it cannot be followed (%zu of its positions)\n", path.size());
+          else {
+            for (int width : {50, 100, 300, 1000, 3000}) printf("  width %d keeps it for %d of %zu positions;", width, Lab2::follow(*w, path, width, r, nullptr), path.size());
+            printf("\n");
+            // its score at every step next to the best and the last of a beam
+            vector<vector<Rival>> g;
+            Lab2::follow(*w, path, 100, r, &g);
+            for (size_t l = 0; l + 1 < path.size(); l++) printf("  %zu: %s score %.0f, value %.0f, toll %.0f\n", l + 1, nm(path[l + 1].pos).c_str(), path[l + 1].score, path[l + 1].value, w->toll ? w->toll->at(l + 1, path[l + 1].v0 & ~dance, path[l + 1].v1 & ~dance) : 0);
+          }
+        }
+        closeWalk();
+        fflush(stdout);
+      }
       // the known tours that this node allows and gives up
       if (bound < goal()) {
         double top2 = 0;
@@ -877,7 +1124,15 @@ struct Solver {
         if (top2 >= goal()) printf("  *** given up although there is a tour of %.0f minutes (bound %.1f, depth %d)\n", top2, bound, n.depth), fflush(stdout);
       }
     }
-    for (auto& x : asked) if ((int)(rng(r) % asked.size()) < (drill ? 40 : 12)) teach(x.first, x.second);
+    static const int lessonsAt = getenv("LESSONS_AT") ? atoi(getenv("LESSONS_AT")) : 40;   // of a node, in a drill
+    if (getenv("SAMPLES") && !asked.empty() && n.caps[0].empty() && n.caps[1].empty()) {
+      static mutex m;
+      lock_guard<mutex> g(m);
+      ofstream f(getenv("SAMPLES"), ios::app);
+      const auto& x = asked[rng(r) % asked.size()];
+      writeSample(f, p->name, x.first, x.second);
+    }
+    for (auto& x : asked) if ((int)(rng(r) % asked.size()) < (drill ? lessonsAt : 12)) teach(x.first, x.second);
     asked.clear();
     if (bound < goal()) return bound;
     branch(n, center, closed, children);
@@ -886,7 +1141,7 @@ struct Solver {
   // Groups of squares for a branch. A way with more than K visits on m squares and a walk with more than 3m-1-K never fit together, but a mixture may have much of both. This looks for the
   // groups and thresholds where it has most of both (all squares together, or what a local search makes of random groups).
   struct Group { double score; u64 squares; int most; };
-  vector<Group> groupsFor(const vector<pair<double, const Column*>>* part, size_t wanted) {
+  vector<Group> groupsFor(const vector<pair<double, const Column*>>* part, size_t wanted, double bonus = .3) {
     vector<int> sq;
     for (int q : lp.square) if (q) sq.push_back(q);
     const int Z = sq.size(), n = part[0].size() + part[1].size(), ways = part[0].size();
@@ -906,7 +1161,7 @@ struct Solver {
       for (int i = 0; i < n; i++) h[i >= ways][S[i]] += x[i];
       for (int s = top - 1; s >= 0; s--) h[0][s] += h[0][s + 1], h[1][s] += h[1][s + 1];   // now: at least s visits
       double best = -9;
-      for (int K = 0; K < top; K++) { const double p = h[0][K + 1], q = h[1][top - K]; if (p > .02 && q > .02) if (const double v = p + q - 1 + .3 * min(p, q); v > best) best = v, most = K; }
+      for (int K = 0; K < top; K++) { const double p = h[0][K + 1], q = h[1][top - K]; if (p > .02 && q > .02) if (const double v = p + q - 1 + bonus * min(p, q); v > best) best = v, most = K; }
       return best;
     };
     vector<Group> found;
@@ -942,6 +1197,20 @@ struct Solver {
     sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.score > b.score; });
     if (found.size() > wanted) found.resize(wanted);
     return found;
+  }
+  // Adds conditions on groups of squares that the mixture violates; returns how many
+  long cutsAdded = 0;
+  int separate(double least = .04, size_t most = 10) {
+    if (!cutting) return 0;
+    vector<pair<double, const Column*>> part[2];
+    for (int i = 0; i < lp.rows; i++) if (const int j = lp.basis[i] - lp.fixedColumns; j >= 0 && lp.x[i] > 1e-6) part[pool[j]->walk].push_back({lp.x[i], pool[j].get()});
+    if (part[0].empty() || part[1].empty()) return 0;
+    const auto found = groupsFor(part, most, 0);
+    if ((int)(lp.cuts.size() + most) > Program::cutsMost) lp.dropCuts(pool);
+    int added = 0;
+    for (auto& g : found) if (g.score > least) added += lp.addCut({g.squares, g.most, 3 * PC(g.squares) - 1 - g.most}, pool);
+    cutsAdded += added;
+    return added;
   }
   // The branch that is best for the columns known now: both sides should lose much
   void branch(const Node& n, const Duals& d, const vector<char>& closed, vector<Node>& children) {
@@ -984,7 +1253,7 @@ struct Solver {
       auto out = [&](const Column& y) { return y.square != q; };
       offer(drop(false, in) + drop(true, in), drop(false, out) + drop(true, out), [&](Node& l, Node& u) { l.squares = 1ULL << q, u.squares &= ~(1ULL << q); });
     }
-    static const int subsets = getenv("SUBSETS") ? atoi(getenv("SUBSETS")) : 6;   // branches on groups of squares that are tried; 0: none
+    static const int subsets = getenv("SUBSETS") ? atoi(getenv("SUBSETS")) : 0;   // branches on groups of squares that are tried. Not by default: the networks do not see such limits
     if (subsets && !part[0].empty() && !part[1].empty())
       for (auto& g : groupsFor(part, subsets)) {
         Node x = n, y = n;
@@ -1014,7 +1283,7 @@ struct Solver {
           vector<char> shut = away;
           vector<int> in;
           for (int j : some) if (allowed(*pool[j], x)) in.push_back(j); else shut[j] = 1;
-          lp.solve(shut, &in), loss[side] = max(0., value - lp.value);
+          lp.solve(shut, &in, 250), loss[side] = max(0., value - lp.value);
         }
         const double s = min(min(loss[0], loss[1]), 60.) + .15 * min(max(loss[0], loss[1]), 120.) + .02 * get<0>(offers[i]);
         if (s > most) most = s, a = get<1>(offers[i]), c = get<2>(offers[i]);
@@ -1319,6 +1588,129 @@ int main(int argc, char** argv) {
     while (y >> w) if (w[0] == 'u') f = w; else if (w == "h8") h--; else if (w[1] == ':') continue; else e = strtoull(w.c_str(), nullptr, 16);
     return n + 2 * PC(d ^ e) + 2 * (c != f) + 3 * abs(h);
   };
+  // JUDGE=WIDTH[,WIDTH..]: the best walks for real ways (those in STORE for each pattern, MANY of them by chance), with only the visits that they leave: how much do wide beams find that narrow ones miss?
+  // OUT.judge: minutes for every width, visits left, pattern, way. HOPLISTS=n: n dances with hops for each way too
+  if (getenv("JUDGE")) {
+    vector<int> widths;
+    { stringstream ss(getenv("JUDGE")); for (string x; getline(ss, x, ',');) widths.push_back(atoi(x.c_str())); }
+    const int many = getenv("MANY") ? atoi(getenv("MANY")) : 200, hopsToo = getenv("HOPLISTS") ? atoi(getenv("HOPLISTS")) : 0;
+    const char* dir = getenv("STORE");
+    struct Item { Pattern* p; Col way; vector<int> T; };
+    vector<Item> items;
+    u64 r = getenv("SEED") ? atoi(getenv("SEED")) * 7919ULL + 5 : 5;
+    for (int i = 0; i < 9; i++) rng(r);
+    Solver s0b;
+    s0b.F = &F;
+    for (auto& p : patterns) {
+      string name = p->name;
+      for (char& c : name) if (c == ' ' || c == '/' || c == ':' || c == ',') c = '_';
+      ifstream f(string(dir) + "/" + name + ".txt");
+      vector<Col> l;
+      for (string row; getline(f, row);) {
+        if (row[0] != 'W') continue;
+        auto c = make_shared<Column>();
+        stringstream ss(row);
+        string kind, bar, moves;
+        if (!(ss >> kind >> c->T >> hex >> c->low >> dec >> c->square >> c->parts >> c->wait >> c->family >> bar)) continue;
+        getline(ss, moves), c->m = parseMoves(moves.substr(1));
+        bool ok = !c->m.empty() && visit(c->v, 0);
+        for (auto& x : c->m) if (x.q != 63 && !(p->dance >> x.q & 1)) ok = ok && visit(c->v, x.q);
+        if (ok) l.push_back(c);
+      }
+      for (size_t i = 0; i < l.size() && (int)i < many; i++) { swap(l[i], l[i + rng(r) % (l.size() - i)]); items.push_back({p.get(), l[i], {}}); }
+    }
+    printf("%zu ways of %zu patterns\n", items.size(), patterns.size()), fflush(stdout);
+    atomic<size_t> next{0};
+    atomic<int> bestT{cut - 1};
+    mutex mu2;
+    ofstream f(out + ".judge");
+    vector<thread> th;
+    for (int t = 0; t < threads; t++) th.emplace_back([&, t] {
+      auto s = make_unique<Solver>();
+      s->F = &F, s->r = 99 + t, s->plain = nets[0].get();
+      for (int i = 0; i < 9; i++) rng(s->r);
+      Pattern* at = nullptr;
+      for (size_t i; (i = next++) < items.size();) {
+        Item& x = items[i];
+        if (at != x.p) s->begin(at = x.p);
+        Node n;
+        memset(n.way, 3, sizeof n.way), memset(n.walk, 3, sizeof n.walk), n.squares = ~0ULL;
+        for (int w : widths) {
+          s->load(n), s->best = 0, s->bestTour.clear();
+          s->add(x.way, false);
+          s->judge(*x.way, n, w, hopsToo);
+          x.T.push_back(s->best);
+          if (s->best > bestT) {
+            lock_guard<mutex> g(mu2);
+            if (s->best > bestT) { bestT = s->best; printf("*** %d minutes (width %d): %s\n", s->best, w, movesText(s->bestTour).c_str()), fflush(stdout); ofstream(out + ".legal", ios::app) << s->best << '\t' << movesText(s->bestTour) << '\n'; }
+          }
+        }
+        lock_guard<mutex> g(mu2);
+        for (int T : x.T) f << T << '\t';
+        f << 96 - PC(x.way->v.a & ~1ULL) - PC(x.way->v.b & ~1ULL) - PC(x.way->v.c & ~1ULL) << '\t' << x.p->name << '\t' << movesText(x.way->m) << " +" << x.way->wait << '\n';
+        if (i % 500 == 499) f.flush(), printf("%zu ways, best %d\n", i + 1, (int)bestT), fflush(stdout);
+      }
+    });
+    for (auto& x : th) x.join();
+    const int W = widths.size();
+    for (int k = 0; k < W; k++) {
+      double sum = 0, top = 0; int n = 0, none = 0, more = 0;
+      for (auto& x : items) { const int b2 = *max_element(x.T.begin(), x.T.end()); if (!b2) continue; n++; top = max<double>(top, x.T[k]); if (!x.T[k]) { none++; continue; } sum += b2 - x.T[k], more += b2 > x.T[k] + 3; }
+      printf("width %6d: %.1f minutes behind the best on average (%d of %d more than 3 minutes, %d without a walk), best tour %.0f\n", widths[k], sum / max(1, n - none), more, n, none, top);
+    }
+    return 0;
+  }
+  // BENCH=FILE: how good are the beams at these questions? For each network and width: minutes behind the best answer that any of them gives
+  if (getenv("BENCH")) {
+    vector<tuple<string, Duals, Node>> list;
+    ifstream f(getenv("BENCH"));
+    for (string l; getline(f, l);) {
+      const size_t a = l.find(" |"), c = l.rfind(" |");
+      if (a == string::npos || c == a) continue;
+      tuple<string, Duals, Node> x;
+      get<0>(x) = l.substr(0, a);
+      stringstream s1(l.substr(a + 2, c - a - 2)), s2(l.substr(c + 2));
+      bool ok = true;
+      for (auto* v : get<1>(x).parts()) for (float& y : *v) ok = ok && (s1 >> y);
+      Node& n = get<2>(x);
+      ok = ok && (s2 >> hex >> n.forceLow >> n.forceUp >> n.squares >> dec);
+      for (int q = 0; q < 64 && ok; q++) { int u, v; ok = (bool)(s2 >> u >> v); n.way[q] = u, n.walk[q] = v; }
+      if (getenv("UNIFORM")) for (int q = 0; q < 64; q++) get<1>(x).setAll(q, get<1>(x).mean(q));   // the same price for all visits of a square
+      if (ok) list.push_back(x), addNamed(get<0>(x));
+    }
+    map<string, Pattern*> of;
+    for (auto& p : patterns) of[p->name] = p.get();
+    printf("%zu questions about %zu patterns\n", list.size(), patterns.size()), fflush(stdout);
+    const vector<int> widths{100, 300, 1000, 5000};
+    const int W = widths.size(), K1 = lines.size() * W, K2 = (nets.size() - 1) * W;
+    vector<vector<double>> way(list.size(), vector<double>(K1, -1e9)), walk(list.size(), vector<double>(K2, -1e9));
+    atomic<int> next{0};
+    vector<thread> th;
+    for (int t = 0; t < threads; t++) th.emplace_back([&, t] {
+      auto s = make_unique<Solver>();
+      for (auto& l : lines) s->lines.push_back(l.get());
+      s->F = &F, s->r = 77 + t, s->plain = nets[0].get();
+      for (size_t i = 1; i < nets.size(); i++) s->nets.push_back(nets[i].get());
+      for (int i; (i = next++) < (int)list.size();) {
+        auto& [name, d, n] = list[i];
+        s->begin(of[name]);
+        for (int k = 0; k < K1; k++) { s->load(n); s->netWay = k / W; way[i][k] = s->findWays(d, n, widths[k % W], 0); }
+        for (int k = 0; k < K2; k++) { s->load(n); s->netWalk = k / W; walk[i][k] = s->findWalks(d, n, widths[k % W], 0); }
+      }
+    });
+    for (auto& x : th) x.join();
+    for (int kind = 0; kind < 2; kind++) {
+      auto& v = kind ? walk : way;
+      const int K = kind ? K2 : K1;
+      printf("%s: minutes behind the best answer (share of questions within 3 minutes of it; none found)\n", kind ? "walks" : "ways");
+      for (int k = 0; k < K; k++) {
+        double sum = 0; int good = 0, none = 0, all = 0;
+        for (auto& x : v) { const double top = *max_element(x.begin(), x.end()); if (top < -1e8) continue; all++; const double gap = min(300., top - x[k]); sum += gap, good += gap <= 3, none += x[k] < -1e8; }
+        printf("  network %d, width %4d: %6.1f  (%3.0f%%; %d of %d)\n", k / W, widths[k % W], sum / max(1, all), 100. * good / max(1, all), none, all);
+      }
+    }
+    return 0;
+  }
   const char* lessonFile = getenv("LESSONS");
   ofstream wayFile, walkFile;
   if (lessonFile) wayFile.open(string(lessonFile) + ".ways", ios::binary | ios::app), walkFile.open(string(lessonFile) + ".walks", ios::binary | ios::app);

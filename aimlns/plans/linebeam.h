@@ -6,6 +6,7 @@
 // linelab.cpp trains it on known ways: every position on them should be ranked ahead of its rivals.
 #pragma once
 #include "../src/simd.h"
+#include "../src/toll.h"
 
 #ifndef LINENET_D1
 #define LINENET_D1 48
@@ -17,6 +18,15 @@ struct LineNet {
   float b1[D1] = {}, w2[D2][D1] = {}, b2[D2] = {}, w3[D2] = {}, b3 = 0;
   alignas(64) float byColumn[D1][D2];
   bool ready = false;
+  vector<float> later;   // like WalkNet2::later: [second, third visit still left][class][square, height, slot]
+  bool loadLater(const string& fn) {
+    ifstream f(fn + ".more", ios::binary);
+    int32_t head[4];
+    if (!f.read((char*)head, sizeof head) || head[0] != 0x4D4F5245 || head[1] != D1 || head[2] != 64 * HEIGHTS * SLOTS || head[3] != CLASSES) return false;
+    later.resize((size_t)2 * CLASSES * 64 * HEIGHTS * SLOTS * D1);
+    if (!f.read((char*)later.data(), later.size() * 4)) later.clear();
+    return !later.empty();
+  }
   void finish() { for (int j = 0; j < D2; j++) for (int i = 0; i < D1; i++) byColumn[i][j] = w2[j][i]; ready = true; }
   // slot: a dance square: see danceSlot; another square: visits left, + 4 if it must end in the upper group
   // There is a set of rows for each price in KNOT; `mixed` makes the rows for given prices (those of the two next knots in the right proportion), and `row` is a number among those.
@@ -46,6 +56,12 @@ struct LineNet {
         const float *x = &rows[(size_t)(r * CLASSES + k) * D1], *y = x + D1;
         float* z = &to[(size_t)r * D1];
         for (int i = 0; i < D1; i++) z[i] = a * x[i] + b * y[i];
+        if (!later.empty()) for (int nth = 0, v = r & 3; nth + 2 <= v; nth++) {   // the visits after the next one
+          const int w = v - 1 - nth;
+          const float b2 = part[w], a2 = 1 - b2;
+          const float *x2 = &later[(size_t)((nth * CLASSES + at[w]) * BASE + r) * D1], *y2 = x2 + (size_t)BASE * D1;
+          for (int i = 0; i < D1; i++) z[i] += a2 * x2[i] + b2 * y2[i];
+        }
       }
     }
   }
@@ -83,7 +99,7 @@ struct LineNet {
     ok = ok && get(b1, A * 4);
     for (int j = 0; j < B; j++) ok = ok && get(w2[j], A * 4);
     ok = ok && get(b2, B * 4) && get(w3, B * 4) && get(&b3, 4);
-    if (ok) finish();
+    if (ok) finish(), loadLater(fn);
     return ok;
   }
   bool save(const string& fn) const {
@@ -118,12 +134,13 @@ struct LineBeam {
   // Limits for groups of squares: after a visit at least `floor` visits must be left on the squares together (as many as the limit leaves unused).
   struct Cap { u64 squares; int floor; };
   vector<Cap> caps;
+  const Toll* toll = nullptr;   // prices of groups of squares; they are not part of the costs that are added up, but decide with
   static int leftOn(u64 b0, u64 b1, u64 squares) { return PC(b0 & squares) + 2 * PC(b1 & squares); }
   const LineNet* net = nullptr;
   int8_t target[64];
   vector<float> table;   // of the network, for the prices of this problem
   int entryAt = 64;
-  int same = 40, open = 6;
+  int same = 40, open = 6, layer = 0;
   // How many different levels of points that still have to sink a position may have after so many jumps. Until 2026-12-29 there was a tighter limit (0 more), taken over from the first
   // version of the beam: most of the best known ways stand exactly on it, and some of them are beyond it.
   static inline const int moreLevels = getenv("LINE_LEVELS") ? atoi(getenv("LINE_LEVELS")) : 3;
@@ -148,8 +165,8 @@ struct LineBeam {
 
   void begin() {
     for (int q = 0; q < 64; q++) target[q] = !(G.dance >> q & 1) ? (G.end[q] == G.up ? 4 : 0) : LineNet::danceSlot(G.label[q][0] - G.label[q][1]);
-    if (!G.stepped) for (int q = 0; q < 64; q++) for (int v = 0; v < 4; v++) G.step[q][v] = G.price[q];
-    if (net) net->mixed(G.step, ~G.dance & ~(1ULL << 63) & ~1ULL, table);
+    if (!G.stepped) for (int q = 0; q < 64; q++) for (int v = 0; v < 4; v++) G.step[q][v] = G.view[q][v] = G.price[q];
+    if (net) net->mixed(G.view, ~G.dance & ~(1ULL << 63) & ~1ULL, table);
     // the best square to arrive on, and what the others cost more
     float least = 1e9f;
     entryAt = 64;
@@ -267,6 +284,8 @@ struct LineBeam {
         if (goal > -100 && A > goal && A - goal <= deepest) after(A - goal);
         u64 left = s.b0 | s.b1;
         for (auto& c : caps) if (leftOn(s.b0, s.b1, c.squares) - (int)(c.squares >> p & 1) <= c.floor) left &= ~c.squares;   // the present stay is not taken off yet
+        float tollNow = 0, tollStep[64];
+        if (toll) tollNow = toll->steps(j + 1, s.b0, s.b1, p, tollStep);
         for (int q : neighbours[p]) {
           if (q == 63 || !(left >> q & 1) || G.dance >> q & 1) continue;
           const bool extra = over(s, q);
@@ -276,7 +295,7 @@ struct LineBeam {
             if (D < 0 || D > deepest) return;
             const Judged& x = after(D);
             if (!x.ok || x.groups > tooMany) return;
-            float f = s.sc + G.step[q][visitsLeft(s, q)] + (extra ? gift : 0) - (D && !level ? D : 0);
+            float f = s.sc + G.step[q][visitsLeft(s, q)] + (extra ? gift : 0) - (D && !level ? D : 0) + (toll ? tollNow + tollStep[q] : 0);
             if (loose && !someone) f += looseHeight(s.z) - (D ? D * PC(m & loose) : 0) + (D && !level && loose >> O & 1 ? D : 0);
             int sumAt = -1;
             if (ranked) {
@@ -305,6 +324,7 @@ struct LineBeam {
       if (v.empty()) break;
       const Child own = good >= 0 ? v[good] : Child();
       if (aim && j + 1 < (int)aim->size() && !gone && good < 0) { gone = true; if (lost && *lost < 0) *lost = 1000 + j; if (lessons) return found.size(); }
+      layer = j;
       if (lessons && good >= 0) teach(*lessons, own, width, r);
       const auto better = [](const Child& a, const Child& b) { return a.f < b.f; };
       const size_t enough = min(v.size(), (size_t)width * 4);
@@ -374,7 +394,7 @@ struct LineBeam {
       array<int32_t, 66> row;
       rowsOf(o.z, o.b0, o.b1, x.q, row);
       l.row.push_back(row), l.weight.push_back(weight);
-      l.known.push_back((s.sc + G.step[x.q][visitsLeft(s, x.q)] - (x.D && s.z[63 - s.pos] != s.z[s.pos] ? x.D : 0) + (loose ? looseHeight(o.z) : 0)) / (10 * scale));
+      l.known.push_back((s.sc + (toll ? toll->at(layer + 1, o.b0, o.b1, x.q) : 0) + G.step[x.q][visitsLeft(s, x.q)] - (x.D && s.z[63 - s.pos] != s.z[s.pos] ? x.D : 0) + (loose ? looseHeight(o.z) : 0)) / (10 * scale));
     };
     put(own, 0);
     const int n = order.size(), a = min(n, 2 * width), b = min(n, 10 * width) - a, c = n - a - b;
@@ -388,7 +408,7 @@ struct LineBeam {
     some(0, a, 12), some(a, b, 8), some(a + b, c, 4);
     for (int q = 0; q < 64; q++) l.price[q] = q && q < 63 && !(G.dance >> q & 1) ? G.price[q] : 0;
     l.stepped = G.stepped;
-    for (int q = 0; q < 64; q++) for (int v = 0; v < 4; v++) l.step[q][v] = q && q < 63 && !(G.dance >> q & 1) ? G.step[q][v] : 0;
+    for (int q = 0; q < 64; q++) for (int v = 0; v < 4; v++) l.step[q][v] = q && q < 63 && !(G.dance >> q & 1) ? G.view[q][v] : 0;
     for (int q = 0; q < 64; q++) l.entry[q] = entryStep[q];
     to.push_back(move(l));
   }

@@ -153,10 +153,12 @@ def lessons(files, m, most):
 
 
 class Net(torch.nn.Module):
-    def __init__(self, m, parts):
+    def __init__(self, m, parts, later=None):
         super().__init__()
         sq, pl, b1, w2, b2, w3, b3 = map(torch.tensor, parts)
         self.m, D1 = m, len(b1)
+        self.few = m.BASE if m.kind == 1 else m.PRICED           # rows of one class for the second and the third visit still left (LineNet::later, WalkNet2::later)
+        self.later = torch.nn.Parameter(torch.cat([torch.tensor(later).reshape(-1, D1) if later is not None else torch.zeros(2 * K * self.few, D1), torch.zeros(1, D1)]))
         self.table = torch.nn.Parameter(torch.cat([sq.reshape(-1, D1), pl, torch.zeros(1, D1)]))          # the last row stays 0: for places that are not used
         self.b1, self.w2, self.b2, self.w3, self.b3 = (torch.nn.Parameter(x) for x in (b1, w2, b2, w3, b3))
         self.register_buffer('knot', torch.tensor(getattr(m, 'knot', KNOT)))
@@ -176,6 +178,18 @@ class Net(torch.nn.Module):
         i1 = torch.where(none | place, last, (k + 1) * m.BASE + row)
         a = torch.where(none | place, torch.zeros_like(a), a)
         s = F.embedding_bag(torch.cat([i0, i1], 2).reshape(B * n, 2 * R), self.table, per_sample_weights=torch.cat([1 - a, a], 2).reshape(B * n, 2 * R), mode='sum')
+        v = torch.where(none | place, 0, row % 4)
+        idx = row if m.kind == 1 else (row // 16 * 2 + (row // 4 % 2)) * 4 + v
+        zero, I, A = self.later.shape[0] - 1, [], []
+        for nth in range(2):
+            on = v >= nth + 2
+            p2 = price.reshape(B, 1, 256).expand(B, n, 256).gather(2, 4 * q + torch.clamp(v - 1 - nth, min=0)).float()
+            k2 = torch.clamp(torch.bucketize(p2, self.knot[1:-1], right=True), max=K - 2)
+            a2 = torch.clamp((p2 - self.knot[k2]) / (self.knot[k2 + 1] - self.knot[k2]), 0, 1)
+            j0 = (nth * K + k2) * self.few + idx
+            I += [torch.where(on, j0, zero), torch.where(on, j0 + self.few, zero)]
+            A += [torch.where(on, 1 - a2, torch.zeros_like(a2)), torch.where(on, a2, torch.zeros_like(a2))]
+        s = s + F.embedding_bag(torch.cat(I, 2).reshape(B * n, 4 * R), self.later, per_sample_weights=torch.cat(A, 2).reshape(B * n, 4 * R), mode='sum')
         if m.kind == 1 and entry is not None:      # the same for all positions of a lesson
             e = torch.arange(64, device=row.device)[None] * m.STEPS + entry.long()
             e = torch.where(entry < 0, last, K * m.BASE + 129 + e)
@@ -220,7 +234,12 @@ def main():
         n = lambda s, *d: (s * g.standard_normal(d)).astype(np.float32)
         parts = n(.02, K, m.BASE, D1), n(.02, m.PLACES, D1), np.full(D1, .1, np.float32), n(1.5 / D1 ** .5, D2, D1), np.full(D2, .1, np.float32), n(1.2 / D2 ** .5, D2), np.zeros(1, np.float32)
         if m.kind == 2: m.plain = np.zeros((m.BASE, D1), np.float32)
-    net = Net(m, parts).to(dev)
+    later = None
+    try:
+        with open(a.net + '.more', 'rb') as f:
+            head = struct.unpack('<4i', f.read(16)); later = np.fromfile(f, np.float32); assert head[1] == len(parts[2])
+    except FileNotFoundError: pass
+    net = Net(m, parts, later).to(dev)
     get = lambda i: row[i.cpu()].to(dev, non_blocking=True).to(torch.int64)
     def score(i): return (known[i] + net(get(i), price[i], entry[i])) * m.sign             # low is good
     @torch.no_grad()
@@ -244,13 +263,15 @@ def main():
             loss = torch.log1p(bad / a.enough).mean()
             opt.zero_grad(set_to_none=True)
             loss.backward()
-            net.table.grad[-1] = 0
+            net.table.grad[-1] = 0; net.later.grad[-1] = 0
             opt.step()
             total += loss.item() if done % 20 == 0 else 0
             done += 1
             if done % max(1, steps // 6) == 0: r = test(); print(f'step {done} of {steps}: loss {loss.item():.4f}, new lessons: rank {r[0]:.2f}, {r[1]:.1f}% among the first, {time.time() - t1:.0f} s', flush=True)
             if done >= steps: break
     m.write(a.out, *net.parts())
+    with open(a.out + '.more', 'wb') as f:
+        f.write(struct.pack('<4i', 0x4D4F5245, len(parts[2]), net.few, K)), f.write(net.later.detach()[:-1].cpu().numpy().astype(np.float32).tobytes())
 
 
 main()

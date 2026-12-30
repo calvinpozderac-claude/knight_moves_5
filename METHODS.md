@@ -210,8 +210,23 @@ After 44 patterns had been closed, I looked for cut-offs in my own programs that
   nowhere near its end after 2,000 nodes. A closing is worth only as much as the networks that found nothing better, so all trees are made again.
 
 **A sharper linear program.** So far it said: a square's visits in the way and in the walk are at most three *on average*. Now there is one row for each k: ways with more than k visits of the square and walks with more than
-2 - k visits are together at most one. Both beams get a price for every number of the visit. Without hops, patterns that took 85 to 875 nodes now close in 3 to 60, in a tenth of the time. (A first measurement, 75 minutes less at
-the root, was an illusion: the networks could not find the good halves at the new kind of prices. Trained on them, they put the root of the best pattern at about 10,508 again. The gain is in the tree.)
+2 - k visits are together at most one. Both beams get a price for every number of the visit.
+
+**What closings are worth: nothing yet.** Without hops all 44 living patterns seemed to close after 1,398 nodes (longest tour 10,382). Then two tests that should have come first:
+
+1. A tree of the best pattern that does not know the known tours (`CHECK=1`) gave up two branches with tours of 10,381 and 10,382 within 97 nodes.
+2. A fixed set of 60 questions (prices and restrictions) from such trees (`BENCH`), asked with beams of 100 to 5,000 positions. Minutes behind the best answer:
+
+| | width 100 | 300 | 1,000 | 5,000 |
+|---|---|---|---|---|
+| ways | 49 | 28 | 16 | 7 |
+| walks | 61 | 56 | 41 | 9 |
+
+With one price per square, as in all trees before that evening, it is hardly better. So every bound of these linear programs, the "closed" patterns of the morning included, rests on answers that are 40 to 100 minutes too low. **They are no
+evidence that 10,382 is the maximum**, and the numbers for whole patterns in the sections above should be read that way.
+
+The networks had learned from what narrow beams of their own had found. And their test was no test: positions of one walk are alike, and some of them were in the training. A network trained on 6,400 walks from wide beams reached
+98 % in its own test and was no better on the 60 questions.
 
 What else was built for it: branches are chosen by solving the linear program for the 16 best candidates; one walk search serves all endings of the dance; the checks before a branch is given up stop at the first improvement;
 single boards (`b:`), single meeting squares (`m:`) and patterns with h8 in the upper group (`h8`) can be asked for by name; dives that round a mixture to a tour (`DIVE=1`).
@@ -221,14 +236,22 @@ single boards (`b:`), single meeting squares (`m:`) and patterns with h8 in the 
 | Boards of the 102 best near misses (up to 10,434 minutes with one or two visits too many), with the new networks and without the old limit | 40 of them finished after 1 to 10 nodes each, none above the record; the run was stopped then, the rest is still open |
 | 89 waits in the dance, the last one on g8, with h8 in the other group | hardly any pattern can bring h8 there; best bound 10,119 |
 | The same with two exchanges of the groups | the fast search ends at 10,301 |
-| Groups of squares instead of single ones for the visits (valid conditions for every group and threshold) | very sharp on a fixed set of columns (10,515 to 10,409), but the beams would need prices for them; as branches they are rarely the best choice |
+| Conditions on groups of squares (for every group: ways above a threshold and walks above the rest are together at most one), added where the mixture violates them, with prices in both beams (`CUTS=1`, `src/toll.h`) | worth 17 minutes at the root with 60 of them and 33 with 160, but only beams ten times as wide still find the good halves; not used. As a rule for branches they are rarely the best choice |
+
+## Wide beams for the walks (night of 2026-12-30)
+
+If the walk search is that weak under prices, how good is it with the visits that are really there? 570 stored boards of the boards program, judged again with beams of 20,000 positions instead of 25 to 300: **91 of them (16 %) are more
+than 30 minutes better than the search had rated them, up to 240 minutes**, for example 10,101 to 10,231. Boards that a narrow beam rates too low are not kept at all, so far more must have been lost that way. The judgement of all
+stored boards on 2026-12-28 did not see this, because it began with beams of 60.
+
+Running: all 62,277 stored boards from 10,100 minutes on with beams of 3,000 and the best 8,000 of them with 30,000 (`lab/rejudge2.cpp`); lessons for the walk network from beams of up to 20,000 (`lab/widewalks.cpp`) and training with
+boards kept apart for the test (`plans/train_plain.py`). Then the search over boards again with the new network.
 
 ## What comes next
 
-1. **All 44 living patterns again**, first without hops (running), then with them.
-2. **The other sets of dance squares** in the same way, with hops from the start.
-3. If all of them close: patterns on lower levels (points gathered later), climbs that use another dance square, and a second run with other networks. Then 10,382 is the maximum of this kind of
-   tour as far as the beams can be trusted, which is no proof, but close to one.
+1. **The walk network from wide beams**, and with it the fast search over boards again, first for the usual dance squares, then for the others.
+2. The same for the network of the boards themselves, if it turns out to have the same weakness.
+3. The linear programs only after their beams pass both tests. They stay the only way to say anything about the maximum, but at present they say nothing.
 
 Closed since the morning: climbs without a dance visit or with one of the other colour (none with up to 28 jumps, the usual one has 23).
 

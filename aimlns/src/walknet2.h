@@ -14,6 +14,16 @@ struct WalkNet2 {
   // for given prices: those of the two next knots, in the right proportion.
   static const int CLASSES = 6, PRICED = 64 * TYPES * 2 * 4, ROWS = FREE + CLASSES * PRICED;
   float KNOT[CLASSES] = {0, 8, 18, 30, 45, 62};   // files may have others
+  // Where every number of a visit has its own price (`step`), the price of the next visit is not all: these rows say what those of the second and the third one still left add. In FILE.more.
+  vector<float> later;   // [second, third][class][row among PRICED]
+  bool loadLater(const string& fn) {
+    ifstream f(fn + ".more", ios::binary);
+    int32_t head[4];
+    if (!f.read((char*)head, sizeof head) || head[0] != 0x4D4F5245 || head[1] != D1 || head[2] != PRICED || head[3] != CLASSES) return false;
+    later.resize((size_t)2 * CLASSES * PRICED * D1);
+    if (!f.read((char*)later.data(), later.size() * 4)) later.clear();
+    return !later.empty();
+  }
   float between(float p, int& k) const {   // p lies so far on the way from knot k to the next one
     for (k = 0; k < CLASSES - 2 && p >= KNOT[k + 1]; k++);
     return max(0.f, min(1.f, (p - KNOT[k]) / (KNOT[k + 1] - KNOT[k])));
@@ -38,6 +48,12 @@ struct WalkNet2 {
         const float *x = &rows[(size_t)row(q, t, v, more, k + 1) * D1], *y = &rows[(size_t)row(q, t, v, more, k + 2) * D1];
         float* z = &to[(size_t)row(q, t, v, more) * D1];
         for (int i = 0; i < D1; i++) z[i] = a * x[i] + b * y[i];
+        if (step && !later.empty()) for (int nth = 0; nth + 2 <= v; nth++) {   // the visits after the next one
+          int k2;
+          const float b2 = between(step[q][v - 1 - nth], k2), a2 = 1 - b2;
+          const float *x2 = &later[(size_t)((nth * CLASSES + k2) * PRICED + ((q * TYPES + t) * 2 + more) * 4 + v) * D1], *y2 = x2 + (size_t)PRICED * D1;
+          for (int i = 0; i < D1; i++) z[i] += a2 * x2[i] + b2 * y2[i];
+        }
         memcpy(&to[(size_t)row(q, t, v, more + 2) * D1], z, D1 * sizeof(float));   // two exchanges more: nothing else is known about them
       }
     }
@@ -94,6 +110,7 @@ struct WalkNet2 {
     all = all && get(b2, B * 4) && get(w3, B * 4) && get(&b3, 4);
     finish();
     if (none_of(id.begin(), id.end(), [](int r) { return r >= FREE; })) spreadPrices();
+    loadLater(fn);
     return all;
   }
   bool save(const string& fn) const {

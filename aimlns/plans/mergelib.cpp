@@ -16,6 +16,7 @@ struct Goal {
   int low, up;
   float price[64], label[64][2], entry[64];
   float step[64][4];        // price of arriving on a square that has so many visits left; without `stepped` it is `price` for all of them
+  float view[64][4];        // what the network is told instead, if it should see other prices (`stepped` only)
   bool stepped = false;
   float perWait, alone;     // guesses: cost of a group that still has to sink, and of a dance square that stands alone
   float mend = 1e9f;        // and of a dance square that is on its way to the wrong group, while its opposite still has to sink: a wait there can lift it
