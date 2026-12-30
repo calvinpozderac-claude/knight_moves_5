@@ -298,6 +298,38 @@ The linear programs mix halves that stand on different boards: of 20,000 good wa
 | best pattern, only tours of 10,383 to 10,404 | 20 boards with **one** visit too many, none without |
 | best pattern, only tours of 10,405 and more | 17 boards with one visit too many (10,428 to 10,434), none without |
 
+## A bar that does not move, and networks that learned the right questions (afternoon of 2026-12-30)
+
+**The scan of all patterns** (`SCAN`, 14 hours of the processor): 2,765 patterns, among them every known one, all sets of dance squares and their neighbours. For all 541 patterns with a known tour the
+scan found one at least as long, from nothing, and a longer one for 51. None is above 10,382.
+
+**What a tour of a pattern is worth.** For given groups the length is `421 + 64 F + R - Psi`. With the same number of waits everything is fixed but two numbers: how many squares off the dance stand in the other
+group than their dance square when the dance begins (2 minutes each; 19 of 30 for the best pattern), and R, the levels that opposite points rise before the dance (80 for the record). So one more level of rise, or a pattern
+with better groups, would be enough. That also says why the lengths come in classes 62 minutes apart.
+
+**The bar.** Until then a pattern was searched for tours at most 40 minutes shorter than its own longest one, so that weak patterns were judged by weak tours. Now the bar stands at 10,383 from the beginning
+(`CUTFROM`, `runs/plans/pt/bar.sh`), and what counts is the *smallest number of visits too many*. The best pattern shows tours with one visit too many after seconds instead of an hour.
+
+**The walk network was the weak part.** `FITLAB` asks the questions of this search (one half given, what is the best other half?) about near misses that no lesson has seen:
+
+| Questions, width of the beam | networks of the morning | after two hours of rounds |
+|---|---|---|
+| walk for a given way, 60 positions | 8 %, 54 minutes behind | 71 %, 7 |
+| walk with some groups open, 60 positions | 8 %, 65 minutes | 58 %, 12 |
+| the same, 250 positions | 14 %, 53 minutes | 93 %, 2.5 |
+| way for a given walk, 15 positions, best pattern | 98 % | 98 % |
+| way for a given walk, 15 positions, other promising patterns | 43 %, nothing found for 39 % | 82 %, nothing for 4 % |
+
+(Share of answers as good as the best one known.) Every round takes ten minutes: near misses of the last scan, lessons where the narrow beam loses the best answer that wide ones find, training, test. `selfscan.sh` repeats scan, lessons and training.
+
+**How complete is it?** Two runs from nothing find the same near misses. In the best pattern there are about 400 boards with one or two visits too many at 10,428 minutes and more; a run of 12 minutes of the processor finds two thirds of
+them, and six runs together have seen nearly all. About 30 boards need only one visit too many, **none fits**. Between 10,386 and 10,427 minutes nothing comes nearer than two.
+
+**The general search with bought visits** (`KM5_GIFT=40`, `general/src/rules.h`): a square without visits left may be entered for 40 minutes, but not for a long wait there. The search still knows nothing but the
+rules, and the way to long tours becomes smooth: from an empty board, islands reach 10,382 within a minute and 10,435 with one bought visit within seven, where nearly all of them end. (Without bought visits it never got beyond 10,373 from an empty
+board.) A legal tour of more than 10,395 minutes would have been better than that end. At a price of 55 minutes they end at 10,382.
+The tour of 10,435 minutes does something that the walk search has no name for: a wait on e6 leaves d3 one level above the upper group, the exchange (two levels, on h3) lifts a6 to the same height, and one wait on d3 brings both back.
+
 ## What comes next
 
 1. `SCAN` over all 537 patterns of the 100,000 tours stored so far and their neighbours, then over all 18,216 sets of dance squares. The old map of the patterns was drawn by blind networks.

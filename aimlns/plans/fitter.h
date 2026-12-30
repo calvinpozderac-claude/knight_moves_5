@@ -39,6 +39,8 @@ struct Fitter {
   atomic<int> best{0}, cut{0};
   int prior = 0, known = 0;      // prior: what is expected of it before it had any time; known: the longest tour of this pattern in the files
   int margin = 40, longest = 99999, room = 400, wayWide = 500, walkWide = 200;
+  int wayFix = 0, walkFix = 0;   // the same for a given board (0: like the others). The way network finds the best way to a given board with 15 positions in 98 of 100 cases (lab of 2026-12-30)
+  int waysPer = 3, walksPer = 4; // so many boards of the ways / so many walks that a question has found get their other half
   vector<Move> bestTour;
   double time = 0, bestTime = 0; // seconds of the processor; when the best tour came
   int busy = 0;
@@ -49,6 +51,11 @@ struct Fitter {
   string from;                   // the pattern it comes from
   static inline const bool counting = getenv("COUNTS") != nullptr;
   function<void(Fitter&)> tell;  // called with every longer legal tour
+  // Near misses (NEARMOST=1 in the environment of SCAN): every pair with at most so many visits too many and at least `nearLeast` minutes is handed on once. How many of them two runs from
+  // nothing have in common tells how complete they are.
+  function<void(Fitter&, const FitPair&)> note;
+  int nearMost = -1, nearLeast = 0, nearPer = 1 << 30, notes[100] = {};   // nearPer: at most so many for every number of visits too many
+  unordered_set<u64> noted;
   const atomic<bool>* halt = nullptr;
 
   static u64 boardKey(u64 low, int square) { return mixKey(low, square + 77); }
@@ -61,6 +68,9 @@ struct Fitter {
   static float normal(u64& r) { return (float)(sqrt(-2 * log(max(1e-12, uniform01(r)))) * cos(6.283185307 * uniform01(r))); }
   int excess(const Column& a, const Column& c) const { int over = 0; for (int q = 1; q < 63; q++) if (!(p->dance >> q & 1)) over += max(0, times(a.v, q) + times(c.v, q) - 3); return over; }
   atomic<int> hope{0};           // minutes of the best pair so far, 40 less for every visit too many
+  // With a bar that does not move (CUTFROM in SCAN): how close has this pattern come to a tour of so many minutes? The fewest visits too many, the longest pair that has them, and when it came
+  int fewest = 99, fewestT = 0;
+  double fewestTime = 0;
   int longestWith(int over) { lock_guard<mutex> g(mu); int T = 0; for (auto& x : elite) if (x.over == over) T = max(T, x.T); return T; }   // the longest near miss with so many visits too many
   bool fits(int T) const { return T >= cut && T <= longest; }
   static void fresh(Solver& s) { s.pool.clear(), s.known.clear(), s.places.clear(), s.fresh.clear(), s.lp.start(s.rest, s.dance); }
@@ -123,7 +133,9 @@ struct Fitter {
   void put(FitPair& x) {   // caller holds mu
     asked++;
     if (x.way && (!child.way || closer(x, child))) child = x, childRank = rank;
-    if (x.way && x.T - 40 * x.over > hope) hope = x.T - 40 * x.over;
+    if (x.way && x.T - 40 * x.over > hope && x.T >= cut) hope = x.T - 40 * x.over;
+    if (x.way && fits(x.T) && (x.over < fewest || (x.over == fewest && x.T > fewestT))) fewest = x.over, fewestT = x.T, fewestTime = time;
+    if (x.way && note && x.over <= nearMost && x.T >= nearLeast && x.T <= longest && notes[x.over] < nearPer && noted.insert(mixKey(keyOf(*x.way), keyOf(*x.walk))).second) notes[x.over]++, note(*this, x);
     if (!x.way || x.T < cut || ((int)elite.size() >= room && !better(x, elite.back()))) return;
     x.dance = p->dance;
     int alike = 0;   // at most twelve of one board
@@ -143,7 +155,7 @@ struct Fitter {
     Duals d;
     const float base = 6 * (float)uniform01(r), soft = 55 + 35 * (float)uniform01(r);
     for (int q = 1; q < 63; q++) if (!(p->dance >> q & 1)) { const int k = times(c->v, q); for (int j = 0; j < 3; j++) d.by[j][q] = j >= 3 - k ? soft : base; }
-    begin(s), s.add(c, false), s.findWays(d, n, wayWide, 0), harvest(s);
+    begin(s), s.add(c, false), s.findWays(d, n, wayFix ? wayFix : wayWide, 0), harvest(s);
     x.walk = c;
     vector<Col> halves{c};
     for (auto& a : s.pool) if (!a->walk && a->low == c->low && a->square == c->square && fits(a->T + c->T)) {
@@ -156,6 +168,54 @@ struct Fitter {
     return x;
   }
   float mostOf(const Solver& s, const Column& c) const { float most = s.firstSum + 75; const State b = s.boardOf(c.low, c.square); for (int q = 0; q < 64; q++) most -= b.z[q]; return most; }   // no way to its board is longer
+  // Walks by the general search (general/src/beam.h). It knows nothing but the rules, so it finds what the walk search has no name for: the tour of 10,435 minutes with one visit too many
+  // (2026-12-30) leaves two squares behind on one level and fetches both with one wait. From the board of a way to h8, with the visits that the way leaves; a few more may be bought.
+  static inline shared_ptr<gen::Net> generalNet;
+  float generalShare = 0;        // of the questions about walks
+  int generalWide = 200;
+  void generalWalks(Solver& s, const Col& a, int most, bool wild) {
+    u64& r = s.r;
+    static thread_local gen::Beam b;
+    static thread_local vector<gen::Pos> states;
+    static const gen::Line none;
+    State before;
+    if (!replay(a->m, before)) return;
+    const State board = s.boardOf(a->low, a->square);
+    alignas(64) gen::Pos p;
+    memset(&p, 0, sizeof p);
+    for (int q = 0; q < 64; q++) {
+      p.h[q] = (gen::i8)(board.z[q] - board.z[a->square]);
+      const int v = q == 63 ? 3 : (this->p->dance >> q & 1 ? 3 - s.used[q] : 3 - times(a->v, q)) + (q == a->square);
+      p.v0 |= (gen::u64)(v & 1) << q, p.v1 |= (gen::u64)(v >> 1) << q;
+    }
+    p.open = atLevel(before.z, before.z[before.pos]) & ~(1ULL << (63 - before.pos));   // nothing has fixed the length of the last wait yet
+    p.p = a->square, p.n = a->m.size(), p.down = 17 - board.z[63];
+    gen::GIFTON = ~this->p->dance & ~(1ULL << 63);
+    gen::Settings t;
+    t.width = generalWide * exp(uniform01(r) - .5), t.seed = rng(r) | 1, t.still = true;
+    if (wild && uniform01(r) < .75) { if (uniform01(r) < .6) t.whim = .3f * (float)uniform01(r); if (uniform01(r) < .4) t.noise = .2f * (float)uniform01(r); if (uniform01(r) < .4) t.style = .3f * (float)uniform01(r), t.styleFrom = p.n + rng(r) % 45, t.styleTo = t.styleFrom + 10 + rng(r) % 40; }
+    states.assign(1, p);
+    b.run(*generalNet, t, none, states, 0);
+    vector<vector<gen::Move>> found;
+    b.ways_(p, 0, most, found);
+    generalRuns++, generalFound += found.size();
+    for (auto& m : found) {
+      auto c = make_shared<Column>();
+      c->walk = true, c->low = a->low, c->square = a->square;
+      State u = board, o;
+      bool ok = true;
+      for (auto& x : m) {
+        u.b0 = u.b1 = ~0ULL;
+        ok = ::step(u, x.d, x.q, o);
+        if (ok && x.q != 63 && !(this->p->dance >> x.q & 1)) ok = visit(c->v, x.q);
+        if (!ok) break;
+        c->m.push_back({x.d, x.q}), u = o;
+        if (!c->parts && this->p->dance >> x.q & 1) c->parts = c->m.size();
+      }
+      if (ok && u.pos == 63) c->T = u.T, s.add(c, false);
+    }
+  }
+  atomic<long> generalRuns{0}, generalFound{0};
   // the ways in the pool: from the best few boards the walks that fit, and for the best of these the way again
   void followWays(Solver& s, const Duals& d, int over) {
     u64& r = s.r;
@@ -164,7 +224,7 @@ struct Fitter {
     sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.first < b.first; });
     vector<Col> some;
     set<pair<u64, int>> boards;
-    { lock_guard<mutex> g(mu); for (auto& y : found) if (some.size() < 3 && boards.insert({y.second->low, y.second->square}).second && seen.insert(keyOf(*y.second) * 31 + 7).second) some.push_back(y.second); }
+    { lock_guard<mutex> g(mu); for (auto& y : found) if ((int)some.size() < waysPer && boards.insert({y.second->low, y.second->square}).second && seen.insert(keyOf(*y.second) * 31 + 7).second) some.push_back(y.second); }
     rank = 0;
     for (auto& a : some) {
       rank++;
@@ -173,7 +233,9 @@ struct Fitter {
       Duals e;
       const float base = 3 * (float)uniform01(r), soft = 34 + 14 * (float)uniform01(r);
       for (int q = 1; q < 63; q++) if (!(p->dance >> q & 1)) { const int k = times(a->v, q); for (int j = 0; j < 3; j++) e.by[j][q] = j < k ? soft : base; }
-      begin(s), s.add(a, false), s.findWalks(e, m, walkWide, 0);
+      begin(s), s.add(a, false);
+      const bool general = generalShare > 0 && uniform01(r) < generalShare;
+      if (general) generalWalks(s, a, 24, false); else s.findWalks(e, m, walkFix ? walkFix : walkWide, 0);
       for (int h = 0; h < 2 && !hopIds.empty(); h++) {
         int k;
         { lock_guard<mutex> g(mu); k = pickHop(r), hopTries[k]++; }
@@ -203,7 +265,7 @@ struct Fitter {
     for (auto& c : s.pool) if (c->walk && c->T + mostOf(s, *c) >= cut) found.push_back({-s.worth(*c, d) + 12 * uniform01(r), c});
     sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.first < b.first; });
     vector<Col> some;
-    { lock_guard<mutex> g(mu); for (auto& y : found) if (some.size() < 4 && seen.insert(keyOf(*y.second)).second) some.push_back(y.second); }
+    { lock_guard<mutex> g(mu); for (auto& y : found) if ((int)some.size() < walksPer && seen.insert(keyOf(*y.second)).second) some.push_back(y.second); }
     rank = 0;
     for (auto& c : some) { rank++; FitPair y = findWay(s, c); { lock_guard<mutex> g(mu); put(y); } if (halt && *halt) return; }
   }
@@ -229,6 +291,13 @@ struct Fitter {
   void walksFrom(Solver& s, const FitPair& x) {
     u64& r = s.r;
     fresh(s);
+    if (generalShare > 0 && uniform01(r) < generalShare) {
+      Duals d;
+      for (int q = 1; q < 63; q++) if (!(p->dance >> q & 1)) { const int k = times(x.way->v, q); for (int j = 0; j < 3; j++) d.by[j][q] = j < k ? 40 : 1; }
+      if (counting) how = {"walks, general"};
+      begin(s), s.add(x.way, false), generalWalks(s, x.way, 40, true), harvest(s), followWalks(s, d);
+      return;
+    }
     Node n = openNode();
     static const double opens[] = {0, .08, .2, .5};
     const double u0 = uniform01(r);
@@ -244,6 +313,22 @@ struct Fitter {
     if (!hopIds.empty() && uniform01(r) < .5) { { lock_guard<mutex> g(mu); s.oneHop = hopIds[pickHop(r)]; } s.findWalks(d, n, walkWide, 0), s.oneHop = -1; }
     else s.findWalks(d, n, walkWide, 0);
     followWalks(s, d);
+  }
+  // The questions of findWay (0), followWays (1), waysFrom (2) and walksFrom (3) about one pair, for tests and lessons (FITLAB in patterns.cpp)
+  void question(int kind, u64& r, const FitPair& x, Duals& d, Node& n) const {
+    const bool walks = kind & 1, open = kind > 1;
+    n = open ? openNode() : boardNode(x.walk->low, x.walk->square);
+    static const double opens[2][4] = {{.04, .1, .25, .6}, {0, .08, .2, .5}};
+    const double u0 = uniform01(r);
+    if (open) {
+      forceSome(n, x.walk->low, p->dance, opens[walks][walks ? u0 < .5 ? 0 : u0 < .83 ? 1 : u0 < .97 ? 2 : 3 : u0 < .4 ? 0 : u0 < .75 ? 1 : u0 < .9 ? 2 : 3], r);
+      if (uniform01(r) < (walks ? .97 : .4)) n.squares = 1ULL << x.walk->square;
+    }
+    const float base = (kind == 0 ? 6 : kind == 1 ? 3 : kind == 2 ? 5 : 4) * (float)uniform01(r), soft = (kind == 0 ? 55 + 35 * (float)uniform01(r) : kind == 1 ? 34 + 14 * (float)uniform01(r) : kind == 2 ? 25 + 75 * (float)uniform01(r) : 35 + 35 * (float)uniform01(r));
+    const float wide = !open || uniform01(r) < .3 ? 0 : 8 * (float)uniform01(r);
+    const Column& other = walks ? *x.way : *x.walk;
+    for (int q = 1; q < 63; q++) if (!(p->dance >> q & 1)) { const int k = times(other.v, q); const float z = wide * normal(r); for (int j = 0; j < 3; j++) d.by[j][q] = max(0.f, ((walks ? j < k : j >= 3 - k) ? soft : base) + z); d.at[q] = open && PC(n.squares) > 1 ? 6 * normal(r) : 0; }
+    if (open) for (int q = 0; q < 64; q++) if (p->dance >> q & 1) d.low[q] = 5 * normal(r);
   }
   // no pairs to go on with: halves at the prices of a linear program, or at flat ones
   void blind(Solver& s) {

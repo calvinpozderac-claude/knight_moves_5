@@ -20,6 +20,7 @@ struct Args {
   vector<string> start;
   int threads = 24, low = 40, high = 400, boot = 300, pool = 60, niche = 4, stall = 1500, first = 24, free = 20;
   double hours = 1, lessons = .25, mainShare = .3, noise = .15, alike = .15, wild = .15, whim = .15, style = .15, slope = 12, wide = 100, strata = 0;
+  double ban = 0;      // this share of the islands may not dance on one to three of the dance squares of the best tour
   int below = 99, belowUntil = 0;   // all runs: before so many jumps not higher than this level
   int early = 2500;    // until some tour is that long, every island works for itself and without the network
   int themes = 9000;   // islands get handicaps once a tour is that long
@@ -149,14 +150,28 @@ static void say(const string& s) {
 static shared_ptr<Net> current() { shared_lock<shared_mutex> g(netMu); return net; }
 static void writeText(const string& fn, const string& s) { { ofstream(fn + ".new") << s; } fs::rename(fn + ".new", fn); }
 
+static int giftsOf(const Line& l) { if (!GIFT) return 0; vector<Pos> s; replay(l.m, s); return s.back().gifts; }
+// With bought visits (KM5_GIFT, see rules.h) the best line is mostly not legal. So the longest legal tour is kept apart: legal.txt.
+static int longestLegal = 0;
+static void legalBest(const Line& l, const string& where) {
+  if (!GIFT || l.T <= longestLegal || giftsOf(l)) return;
+  lock_guard<mutex> g(bestMu);
+  if (l.T <= longestLegal) return;
+  longestLegal = l.T;
+  if (l.T >= 9000) ofstream(A.out + "/legal.txt", ios::app) << "# " << l.T << " minutes, " << l.m.size() << " jumps, no bought visits\n" << text(l) << "\n";
+  say("legal " + to_string(l.T) + " " + where);
+}
 static void newBest(const Line& l, const string& where) {
+  legalBest(l, where);
+  if (l.T <= bestTour.T) return;
+  const int gifts = giftsOf(l);
   lock_guard<mutex> g(bestMu);
   if (l.T <= bestTour.T) return;
   bestTour = l;
   const string head = "# " + to_string(l.T) + " minutes, " + to_string(l.m.size()) + " jumps, found by general/evolve\n";
   writeText(A.out + "/best.txt", head + text(l) + "\n");
   if (l.T >= 9000) writeText(A.out + "/tours/" + to_string(l.T) + ".txt", head + text(l) + "\n");
-  say("best " + to_string(l.T) + " (" + to_string(l.m.size()) + " jumps) " + where + ", after " + to_string((seconds() - t0) / 60).substr(0, 5) + " min");
+  say("best " + to_string(l.T) + (gifts ? " = " + to_string(l.T + gifts * GIFT) + " with " + to_string(gifts) + " bought" : "") + " (" + to_string(l.m.size()) + " jumps) " + where + ", after " + to_string((seconds() - t0) / 60).substr(0, 5) + " min");
 }
 
 template <class T>
@@ -179,6 +194,7 @@ struct Island {
   int number = 0, since = 0, best = 0;
   double born = 0;
   int kind = 0;             // 0: none, 1: whims, 2: off the known ways, 3: a style
+  u64 noDance = 0;          // squares on which it may not dance (--ban)
   u64 whimSeed = 0;
   float whim = 0;
   int offFrom = 0, offTo = 0;
@@ -189,7 +205,9 @@ struct Island {
     else if (kind == 2) snprintf(x, sizeof x, "off the known ways at jumps %d-%d", offFrom, offTo);
     else if (kind == 3) snprintf(x, sizeof x, "style of %.2f at jumps %d-%d", whim, offFrom, offTo);
     else snprintf(x, sizeof x, "free");
-    return x;
+    string r = x;
+    for (u64 t = noDance; t; t &= t - 1) r += (t == noDance ? ", no dance on " : " ") + nm(__builtin_ctzll(t));
+    return r;
   }
 };
 static vector<Island> islands;
@@ -201,7 +219,23 @@ static unique_ptr<Population> freshPopulation() {
   return p;
 }
 
+// The squares on which a tour waits longest: 8 levels and more after its first third
+static u64 danceOf(const Line& l) {
+  vector<Pos> s;
+  replay(l.m, s);
+  int levels[64] = {};
+  for (size_t k = l.m.size() / 2; k < l.m.size(); k++) if (l.m[k].d >= 3) levels[s[k].p] += l.m[k].d;
+  u64 r = 0;
+  for (int q = 0; q < 64; q++) if (levels[q] >= 6) r |= bit(q);
+  return r;
+}
 static void handicap(Island& i, u64& r) {
+  i.noDance = 0;
+  if (bestTour.T >= A.themes && uniform(r) < A.ban) {   // other dance squares than those of the best tour
+    vector<int> l;
+    for (u64 t = danceOf(bestTour); t; t &= t - 1) l.push_back(__builtin_ctzll(t));
+    for (int k = 1 + rng(r) % 3; k > 0 && !l.empty(); k--) i.noDance |= bit(l[rng(r) % l.size()]);
+  }
   i.kind = bestTour.T < A.themes ? 0 : 1 + rng(r) % 3;
   if (i.kind == 1) i.whimSeed = rng(r) | 1, i.whim = .08 * exp(uniform(r) * log(6.));
   if (i.kind == 3) i.whimSeed = rng(r) | 1, i.whim = .05 * exp(uniform(r) * log(8.)), i.offFrom = rng(r) % 165, i.offTo = i.offFrom + 15 + rng(r) % 90;
@@ -213,6 +247,7 @@ static void handicap(Island& i, u64& r) {
 }
 
 static void work(int id) {
+  giftSquares();
   u64 r = (A.seed * 1000003 + id * 7919 + 17) * 0x9E3779B97F4A7C15ULL | 1;
   for (int i = 0; i < 8; i++) rng(r);
   Beam beam;
@@ -251,6 +286,7 @@ static void work(int id) {
         off = known, p.known = off.get();
         p.offFrom = 4 + rng(r) % 130, p.offTo = p.offFrom + 3 + rng(r) % 30;
       }
+      if (!main) p.noDance = mine.noDance;
       if (!main && mine.kind == 1) p.whim = mine.whim, p.whimSeed = mine.whimSeed;
       if (!main && mine.kind == 3) p.style = mine.whim, p.whimSeed = mine.whimSeed, p.styleFrom = mine.offFrom, p.styleTo = mine.offTo;
       if (!main && mine.kind == 2) p.known = mine.off.get(), p.offFrom = mine.offFrom, p.offTo = mine.offTo;
@@ -281,7 +317,7 @@ static void work(int id) {
       double gained = 0;
       for (size_t k = 0; k < min<size_t>(3, beam.found.size()); k++) {
         const Line l = beam.tour(beam.found[k], line);
-        if (l.T > bestTour.T) newBest(l, main ? "main population" : "island " + to_string(mine.number));
+        if (l.T > bestTour.T || (GIFT && l.T > longestLegal)) newBest(l, main ? "main population" : "island " + to_string(mine.number));
         const int top = main ? mainPop->best() : mine.best;
         if (pop.add(l)) gained += l.T > top ? 1 : .2 * exp((l.T - top) / 5.);   // new tours close to the best count a little
       }
@@ -290,7 +326,7 @@ static void work(int id) {
         mine.best = mine.pop->best();
         mine.since = mine.pop->worth() > before ? 0 : mine.since + 1;
         if (mine.since > (early ? 600 : A.stall)) {   // the island stands still
-          say("island " + to_string(mine.number) + " ends at " + to_string(mine.best) + " after " + to_string((int)((seconds() - mine.born) / 60)) + " min, " + mine.text());
+          say("island " + to_string(mine.number) + " ends at " + to_string(mine.best) + " after " + to_string((int)((seconds() - mine.born) / 60)) + " min, " + mine.text() + [&] { char x[60]; if (mine.pop->all.empty()) return string(); snprintf(x, sizeof x, "; dance %016llx, %d bought", (unsigned long long)danceOf(mine.pop->all[0].l), giftsOf(mine.pop->all[0].l)); return string(x); }());
           if (!early) for (auto& x : mine.pop->all) mainPop->add(x.l);
           static atomic<int> count{0};
           lock_guard<mutex> g(islandMu);
@@ -372,6 +408,8 @@ int main(int argc, char** argv) {
     else if (a == "--stall") A.stall = stoi(val());
     else if (a == "--pool") A.pool = stoi(val());
     else if (a == "--niche") A.niche = stoi(val());
+    else if (a == "--first") A.first = stoi(val());
+    else if (a == "--ban") A.ban = stod(val());
     else if (a == "--free") A.free = stoi(val());
     else if (a == "--frozen") A.frozen = true;
     else if (a == "--start") while (i + 1 < argc && argv[i + 1][0] != '-') A.start.push_back(argv[++i]);
@@ -398,7 +436,7 @@ int main(int argc, char** argv) {
   mainPop = freshPopulation();
   mainPop->limit = A.pool * 10, mainPop->wide = A.wide;
   for (auto& f : A.start)
-    for (auto& l : readTours(f)) if (mainPop->add(l) && l.T > bestTour.T) bestTour = l;
+    for (auto& l : readTours(f)) { if (mainPop->add(l) && l.T > bestTour.T) bestTour = l; if (!l.gifts) longestLegal = max(longestLegal, l.T); }
   if (bestTour.T) learnWays();
   islands.resize(A.threads);
   for (int i = 0; i < A.threads; i++) islands[i].pop = freshPopulation(), islands[i].number = i, islands[i].born = t0;

@@ -18,6 +18,8 @@ struct Settings {
   float minutes = .1f, gap = .5f, deep = 0;   // what 100 minutes, one of these levels, and a level that h8 has sunk are worth there
   const vector<u64>* known = nullptr;   // sorted keys of heights that good tours go through, and the jumps at which this run must keep off them
   int offFrom = 0, offTo = 0;
+  u64 noDance = 0;       // on these squares no waits of 3 levels and more with 12 points and more: so the tour has to dance on other squares
+  bool still = false;    // no wait before the first jump (the position is one after a wait; plans/fitter.h)
   int below = 99, belowUntil = 0;   // before so many jumps the knight must not stand higher than this level (a1 begins at 0, h8 at 17)
   u64 whimSeed = 0;      // 0: other whims in every run
   float whim = 0;        // every run may like or dislike visits of some squares and waits on them, by about so much
@@ -120,6 +122,7 @@ struct Beam {
     bool on = (p.keep || lessons) && cut < (int)line.m.size();   // position 0 of the beam is the line's
     finishes.clear();
     int end = cut;
+    firstJump = cut;
     for (int n = cut; n < p.last && !cur.empty(); n++) {
       cs.clear();
       ends[n].assign(cur.size(), {0, 0}), end = n;
@@ -167,6 +170,29 @@ struct Beam {
     if (outcomes && !finishes.empty()) harvest(*outcomes, states[cut], cut, end, r);
     sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.T > b.T; });
   }
+  // The best ways to h8 as moves from the root on, at most `most`, those with other visits first: for plans/fitter.h
+  void ways_(const Pos& root, int cut, int most, vector<vector<Move>>& to) const {
+    vector<pair<int, pair<int, int>>> l;
+    for (auto& f : finishes) l.push_back({-ends[f.first][f.second].first, f});
+    const size_t look = min(l.size(), (size_t)most * 4);
+    partial_sort(l.begin(), l.begin() + look, l.end());
+    set<pair<u64, u64>> had;
+    for (size_t k = 0; k < look && (int)to.size() < most; k++) {
+      vector<Move> back;
+      auto [n, i] = l[k].second;
+      for (; n > cut; n--) back.push_back(ways[n][i].m), i = ways[n][i].par;
+      reverse(back.begin(), back.end());
+      alignas(64) Pos s = root, t;
+      for (auto& x : back) play(s, groupOf(s), x.d, x.q, t), s = t;
+      const u64 m = groupOf(s);
+      Options z;
+      options(s, m, 20, z);
+      Move best{-1, 63};
+      for (int j = 0; j < z.n; j++) if (z.m[j].q == 63 && z.m[j].d > best.d && !(z.m[j].d && m >> 63 & 1)) best = z.m[j];
+      if (best.d < 0 || !had.insert({s.v0, s.v1}).second) continue;
+      back.push_back(best), to.push_back(back);
+    }
+  }
   // the whole tour of a finish
   Line tour(const Found& f, const Line& line) const {
     vector<Move> back = {f.last};
@@ -184,6 +210,7 @@ struct Beam {
 
  private:
   Options o;
+  int firstJump = 0;
   const vector<u64>* off = nullptr;
   int lowLevel = 99, lowUntil = 0;
   float visitWhim[64], waitWhim[64];
@@ -242,8 +269,8 @@ struct Beam {
     int last = -1;
     for (int k = 0; k < o.n; k++) {
       const Move x = o.m[order[k]];
-      const int T = s.T + count * x.d;
-      if (banned && x == *banned) continue;
+      const int T = s.T + count * x.d - ((v0 | v1 | bit(s.p)) >> x.q & 1 ? 0 : GIFT);
+      if ((banned && x == *banned) || (p.still && n == firstJump && x.d) || (p.noDance >> s.p & 1 && x.d >= 3 && count >= 12)) continue;
       if (x.q == 63) {   // the end: every wait must be fixed by a later jump
         u64 open = s.open;
         if (open && ((open >> s.p ^ open >> 63) & 1)) open = 0;

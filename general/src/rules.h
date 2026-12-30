@@ -37,7 +37,15 @@ struct alignas(64) Pos {
   float extra;  // what the whims of this run add to its scores so far
   u8 p, n;     // the knight's square; jumps so far
   i8 down;     // levels that h8 has sunk so far
+  u8 gifts;    // visits bought so far, see GIFT
 };
+// Bought visits (KM5_GIFT=40 in the environment, KM5_GIFTS=3): a square without visits left may be entered all the same, for so many minutes, at most so often. Such a tour is not legal, and
+// everywhere in the search its minutes are those less the price. So a search can come near to a longer tour, and then try to do without the bought visits. (0: the real game)
+// KM5_GIFTON: the squares (hex) where that is possible. Dance squares have to be left out: there a visit brings 130 minutes, and the search would buy nothing else.
+// One mask for every thread (plans/fitter.h asks about several sets of dance squares side by side); a new thread takes the one of the environment with giftSquares().
+static inline thread_local u64 GIFTON = ~0ULL;
+static inline void giftSquares() { static const u64 e = getenv("KM5_GIFTON") ? strtoull(getenv("KM5_GIFTON"), nullptr, 16) : ~0ULL; GIFTON = e; }
+static inline const int GIFT = getenv("KM5_GIFT") ? atoi(getenv("KM5_GIFT")) : 0, MOSTGIFTS = getenv("KM5_GIFTS") ? atoi(getenv("KM5_GIFTS")) : 3;
 
 static inline u64 bit(int q) { return 1ULL << q; }
 #ifdef ANYWHERE
@@ -74,8 +82,23 @@ static inline u64 level0(const Pos& s) { return _cvtmask64_u64(_mm512_cmpeq_epi8
 static inline u64 groupOf(const Pos& s) { return level0(s) & ~bit(63 - s.p); }
 static inline void useVisit(u64& v0, u64& v1, int q) {
   const u64 m = bit(q);
+  if (!((v0 | v1) & m)) return;   // a bought visit
   if (v0 & m) v0 &= ~m;
   else v0 |= m, v1 &= ~m;
+}
+// No wait of more than two levels on a bought visit: so no wait of the dance can be bought, whatever squares the tour dances on.
+static const int GIFTWAIT = 2;
+// KM5_GIFTNEAR=4: only squares that stand at most so many levels from their opposite. That says without naming any squares where visits may be bought: once the knight dances on a square, the
+// opposite one is far above, so no wait of the dance can be bought.
+static inline const int GIFTNEAR = getenv("KM5_GIFTNEAR") ? atoi(getenv("KM5_GIFTNEAR")) : 0;
+static inline u64 nearOpposite(const Pos& s) {
+  const __m512i x = _mm512_load_si512(s.h), turn = _mm512_set_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63);
+  return _cvtmask64_u64(_mm512_cmple_epi8_mask(_mm512_abs_epi8(_mm512_subs_epi8(x, _mm512_permutexvar_epi8(turn, x))), _mm512_set1_epi8(GIFTNEAR)));
+}
+static inline u64 mayEnter(const Pos& s) {
+  const u64 v = s.v0 | s.v1;
+  if (!GIFT || s.gifts >= MOSTGIFTS) return v;
+  return v | (GIFTON & (GIFTNEAR ? nearOpposite(s) : ~0ULL) & ~(bit(63) | bit(s.p)));
 }
 // heights after the group m has sunk d levels, still relative to the old level of the knight
 static inline __m512i sunk(const Pos& s, u64 m, int d) {
@@ -102,7 +125,7 @@ static inline bool legal(const Pos& s, u64 m, int d, int q) {
   return d >= 0 && q != s.p && ((s.v0 | s.v1) >> q & 1) && abs(heightAfter(s, m, d, q) + d) <= 2 && q != 63 - s.p;
 #endif
   const int t = TYPE[s.p][q];
-  if (!t || d < 0 || !((s.v0 | s.v1) >> q & 1)) return false;
+  if (!t || d < 0 || !(mayEnter(s) >> q & 1) || (d > GIFTWAIT && !((s.v0 | s.v1) >> s.p & 1))) return false;
   return abs(heightAfter(s, m, d, q) + d) == 3 - t;
 }
 // plays a legal move
@@ -114,8 +137,9 @@ static inline void play(const Pos& s, u64 m, int d, int q, Pos& o) {
   o.open = s.open;
   if (o.open && ((o.open >> s.p ^ o.open >> q) & 1)) o.open = 0;    // this jump leaves or enters the group: its height is fixed now
   if (d && (m >> q & 1) && !o.open) o.open = m;                     // a jump inside the group fixes nothing
-  o.T = s.T + PC(m) * d;
-  o.p = q, o.n = s.n + 1, o.extra = s.extra;
+  const bool bought = !((s.v0 | s.v1) >> q & 1);
+  o.T = s.T + PC(m) * d - (bought ? GIFT : 0);
+  o.p = q, o.n = s.n + 1, o.extra = s.extra, o.gifts = s.gifts + bought;
   o.down = s.down + (m >> 63 & 1 ? d : s.p == 0 && s.h[63] ? -d : 0);
 #ifdef ANYWHERE
   inOrder(o);
@@ -169,7 +193,7 @@ struct Options {
 };
 static inline void options(const Pos& s, u64 m, int free, Options& o) {
   o.n = 0;
-  const u64 left = s.v0 | s.v1;
+  const u64 left = mayEnter(s);
 #ifdef ANYWHERE
   const int own = min<int>(s.p, 63 - s.p), top = min(free, 2 - lowest(s, left & ~m));
   for (int i = 0; i < 32; i++) {
@@ -205,14 +229,16 @@ static inline void options(const Pos& s, u64 m, int free, Options& o) {
     for (u64 t = in; t; t &= t - 1)
       for (int d = 0; d <= max(0, top); d++) o.m[o.n++] = {(i8)d, (u8)__builtin_ctzll(t)};
   }
+  if (!((s.v0 | s.v1) >> s.p & 1)) { int n = 0; for (int i = 0; i < o.n; i++) if (o.m[i].d <= GIFTWAIT) o.m[n++] = o.m[i]; o.n = n; }   // the knight stands on a bought visit
 }
 
 static string nm(int q) { return string() + (char)('a' + q % 8) + (char)('1' + q / 8); }
 
 struct Line {  // a complete tour
   vector<Move> m;
-  int T = 0;
+  int T = 0;      // less the price of bought visits
   int worth = 0;  // what it is ranked by, see Population
+  int gifts = 0;  // bought visits (filled in by replay of the population and by parse)
 };
 // plays a line; states[k] is the position after k jumps. False if a move is illegal.
 static inline bool replay(const vector<Move>& m, vector<Pos>& states) {
@@ -229,7 +255,7 @@ static inline string text(const Line& l) {
   vector<Pos> s;
   if (!replay(l.m, s)) return "illegal";
   string r;
-  for (size_t k = 0; k < l.m.size(); k++) r += (k ? ", (" : "(") + to_string(s[k + 1].T - s[k].T) + ", " + nm(l.m[k].q) + ")";
+  for (size_t k = 0; k < l.m.size(); k++) r += (k ? ", (" : "(") + to_string(PC(groupOf(s[k])) * l.m[k].d) + ", " + nm(l.m[k].q) + ")";
   return r;
 }
 // a tour in the puzzle's form, "(minutes, square), ..."; false if it is no legal tour in whole levels. part: its beginning will do
@@ -248,7 +274,7 @@ static inline bool parse(const string& t, Line& l, bool part = false) {
     s = o;
     if (q == 63) break;
   }
-  l.T = s.T;
+  l.T = s.T, l.gifts = s.gifts;
   return part || (s.p == 63 && !s.open);
 }
 static inline vector<Line> readTours(const string& fn, size_t most = SIZE_MAX) {
@@ -282,6 +308,7 @@ static inline void readStart() {
 }
 
 static inline void initRules() {
+  giftSquares();
   for (int p = 0; p < 64; p++)
     for (int q = 0; q < 64; q++) {
       int x = abs(p % 8 - q % 8), y = abs(p / 8 - q / 8);

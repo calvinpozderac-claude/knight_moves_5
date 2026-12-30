@@ -12,6 +12,9 @@
 #include <atomic>
 #include <numeric>
 #include <mutex>
+namespace gen {
+#include "../../general/src/beam.h"
+}
 struct Climb { State s; vector<Move> m; int shape = 0; };   // shape: climbs with the same number leave the same heights and stand on the same square
 static int climbShapes = 0;
 static unordered_map<u64, int> climbIndex;   // by heights, visits and square
@@ -2061,6 +2064,131 @@ int main(int argc, char** argv) {
     if (!test) printf("%ld walks, a better one found for %.0f%%; %ld lessons\n", done, 100. * better / max(1L, done), made);
     return 0;
   }
+  // FITLAB=test or FITLAB=NAME (lessons: NAME.ways, NAME.walks): the questions of fitter.h about near misses. FITPAIRS=FILE,..: files OUT.near of SCAN. The known half is one answer; how often does a
+  // beam of so many positions find one as good? One board in 20 is kept for the tests. LABWIDTHS, CASES; FITTEACHER: width of the beam that first looks for a better answer; ONLYKIND: one kind of question
+  if (const char* lab = getenv("FITLAB")) {
+    const bool test = string(lab) == "test";
+    struct Case { Pattern* p; FitPair x; };
+    vector<Case> cases;
+    {
+      Solver s;
+      s.F = &F;
+      stringstream ss(getenv("FITPAIRS") ? getenv("FITPAIRS") : "");
+      long bad = 0;
+      map<string, Pattern*> byName;
+      unordered_set<u64> had;
+      const int leastT = getenv("LEAST") ? atoi(getenv("LEAST")) : 0, mostOver = getenv("MOSTOVER") ? atoi(getenv("MOSTOVER")) : 99;
+      for (string fn; getline(ss, fn, ',');) {
+        ifstream f(fn);
+        for (string l; getline(f, l);) {
+          vector<string> c4;
+          stringstream s2(l);
+          for (string x; getline(s2, x, '\t');) c4.push_back(x);
+          if (c4.size() != 6 || atoi(c4[0].c_str()) < leastT || atoi(c4[1].c_str()) > mostOver) continue;
+          const size_t slash = c4[5].find(" / "), bar = c4[5].find(" | ");
+          if (slash == string::npos || bar == string::npos) continue;
+          const u64 low = strtoull(c4[4].c_str(), nullptr, 16);
+          const int square = (c4[4][18] - '1') * 8 + c4[4][17] - 'a';
+          const u64 key = mixKey(low, square, 5);
+          if ((((key ^ key >> 31) * 0x9E3779B97F4A7C15ULL >> 33) % 20 == 0) != test) continue;
+          auto it = byName.find(c4[3]);
+          if (it == byName.end()) { const size_t before = patterns.size(); addNamed(c4[3]); it = byName.emplace(c4[3], patterns.size() > before ? patterns.back().get() : nullptr).first; if (!it->second) for (auto& q : patterns) if (q->name == c4[3]) it->second = q.get(); }
+          if (!it->second) { bad++; continue; }
+          Case y;
+          y.p = it->second;
+          if (s.p != y.p) s.begin(y.p);
+          auto a = make_shared<Column>(), c = make_shared<Column>();
+          a->m = parseMoves(c4[5].substr(0, slash)), a->wait = atoi(c4[5].c_str() + slash + 3), a->low = c->low = low, a->square = c->square = square, c->walk = true, c->m = parseMoves(c4[5].substr(bar + 3));
+          bool ok = !a->m.empty() && !c->m.empty() && visit(a->v, 0);
+          State u = startState(), o;
+          for (int i = 0; i < (int)a->m.size() && ok; i++) {
+            if (!a->parts && u.z[u.pos] == u.z[63]) a->parts = i;
+            const int g = PC(atLevel(u.z, u.z[u.pos]) & ~(1ULL << (63 - u.pos)));
+            ok = a->m[i].w % g == 0 && step(u, a->m[i].w / g, a->m[i].q, o), u = o;
+            if (ok && !(y.p->dance >> a->m[i].q & 1)) ok = visit(a->v, a->m[i].q);
+          }
+          if (ok) a->T = u.T + a->wait * PC(atLevel(u.z, u.z[u.pos]) & ~(1ULL << (63 - u.pos)));
+          if (ok) u = s.boardOf(low, square);
+          for (auto& x : c->m) { ok = ok && step(u, x.w, x.q, o); if (!ok) break; u = o; if (x.q != 63 && !(y.p->dance >> x.q & 1)) ok = visit(c->v, x.q); }
+          c->T = u.T;
+          for (int i = 0; i < (int)c->m.size() && !c->parts; i++) if (y.p->dance >> c->m[i].q & 1) { int off = 0; for (int k = i; k < min<int>(i + 12, c->m.size()); k++) off += !(y.p->dance >> c->m[k].q & 1); if (!off) c->parts = i + 1; }
+          c->family = s.familyOf(*c);
+          if (!ok || !c->parts || a->parts < 15 || c->family < 0 || F.list[c->family].breaks || !had.insert(mixKey(Fitter::keyOf(*a), Fitter::keyOf(*c))).second) { bad++; continue; }
+          y.x.way = a, y.x.walk = c, y.x.over = atoi(c4[1].c_str()), y.x.T = a->T + c->T, y.x.dance = y.p->dance;
+          cases.push_back(y);
+        }
+      }
+      printf("%zu pairs, %ld rows of no use\n", cases.size(), bad), fflush(stdout);
+    }
+    if (cases.empty()) return 1;
+    vector<int> widths;
+    { stringstream ss(getenv("LABWIDTHS") ? getenv("LABWIDTHS") : "15,30,60,120,250,500"); for (string x; getline(ss, x, ',');) widths.push_back(atoi(x.c_str())); }
+    const long most = getenv("CASES") ? atol(getenv("CASES")) : 400;
+    const int teacher = getenv("FITTEACHER") ? atoi(getenv("FITTEACHER")) : 0, onlyKind = getenv("ONLYKIND") ? atoi(getenv("ONLYKIND")) : -1;
+    ofstream wayOut, walkOut;
+    if (!test) wayOut.open(string(lab) + ".ways", ios::binary | ios::app), walkOut.open(string(lab) + ".walks", ios::binary | ios::app);
+    atomic<long> next{0};
+    mutex mu;
+    struct Sum { long n = 0, none = 0, good = 0; double gap = 0, ms = 0; };
+    map<array<int, 3>, Sum> sums;
+    long done = 0, better = 0, made[2] = {};
+    double told = seconds();
+    vector<thread> th;
+    for (int t = 0; t < threads; t++) th.emplace_back([&, t] {
+      auto s = make_unique<Solver>();
+      s->F = &F, s->cut = cut, s->plain = nets[0].get(), s->hopJobs = 0, s->walksKept = 8, s->seedCount = 0, s->starts = getenv("STARTS") ? atoi(getenv("STARTS")) : 0;
+      for (size_t i = nets.size() > 1; i < nets.size(); i++) s->nets.push_back(nets[i].get());
+      for (auto& l : lines) s->lines.push_back(l.get());
+      s->b.net = lines[0].get();
+      Fitter f;
+      while (seconds() - t0 < hours * 3600 && access((out + ".STOP").c_str(), F_OK)) {
+        const long k = next++;
+        if (test && k >= most) break;
+        u64 r = test ? 88172645463325252ULL ^ (k + 1) * 0x9E3779B97F4A7C15ULL : (u64)time(nullptr) * 0x9E3779B97F4A7C15ULL ^ (k + 1) * 0xD1B54A32D192ED03ULL ^ (u64)t << 50;
+        for (int j = 0; j < 8; j++) rng(r);
+        s->r = r;
+        const Case& y = cases[rng(r) % cases.size()];
+        const int kind = onlyKind == 13 ? 1 + 2 * (rng(r) & 1) : onlyKind == 2 ? 2 * (rng(r) & 1) : onlyKind >= 0 ? onlyKind : rng(r) % 4;   // 13: walks, 2: ways
+        const bool walks = kind & 1;
+        f.p = y.p;
+        s->begin(y.p), s->hopList.clear(), Fitter::fresh(*s);
+        Duals d;
+        Node n;
+        f.question(kind, r, y.x, d, n), n.center = d;
+        const Col half = walks ? y.x.walk : y.x.way;
+        const double own = s->worth(*half, d);
+        if (test) {
+          double top = own;
+          vector<tuple<array<int, 3>, double, double>> got;
+          for (int k2 = 0; k2 < (int)(walks ? s->nets.size() : s->lines.size()); k2++) for (int w : widths) {
+            (walks ? s->netWalk : s->netWay) = k2;
+            const double t1 = threadSeconds(), v = walks ? s->findWalks(d, n, w, 0) : s->findWays(d, n, w, 0);
+            got.push_back({{kind, k2, w}, v, (threadSeconds() - t1) * 1000}), top = max(top, v), Fitter::fresh(*s);
+          }
+          lock_guard<mutex> g(mu);
+          if (getenv("FITWHY")) { bool any = false; for (auto& [id, v, ms] : got) any |= v > -1e8; if (!any) printf("nothing found: kind %d, %d minutes, %d too many, %s, board %016llx %s, way of %zu jumps, climb of %d: %s\n", kind, y.x.T, y.x.over, y.p->name.c_str(), (unsigned long long)half->low, nm(half->square).c_str(), y.x.way->m.size(), y.x.way->parts, movesText(y.x.way->m).c_str()); }
+          for (auto& [id, v, ms] : got) { auto& z = sums[id]; z.n++, z.none += v < -1e8, z.good += v > top - 1, z.gap += min(100., top - v), z.ms += ms; }
+          continue;
+        }
+        s->add(half, false);
+        double found = -1e9;
+        if (teacher) for (int k2 = 0; k2 < (int)(walks ? s->nets.size() : s->lines.size()); k2++) (walks ? s->netWalk : s->netWay) = k2, found = max(found, walks ? s->findWalks(d, n, teacher, 0) : s->findWays(d, n, teacher * 2, 0));
+        (walks ? s->netWalk : s->netWay) = getenv("PUPIL") ? atoi(getenv("PUPIL")) : -1;   // whose mistakes the lessons are about
+        s->teach(d, n);
+        lock_guard<mutex> g(mu);
+        done++, better += found > own + .5, made[0] += s->wayLessons.size(), made[1] += s->walkLessons.size();
+        for (auto& l : s->wayLessons) l.write(wayOut);
+        for (auto& l : s->walkLessons) l.write(walkOut);
+        s->wayLessons.clear(), s->walkLessons.clear();
+        if (seconds() - told > 60) told = seconds(), printf("%.0f s: %ld questions, a better answer found for %.0f%%; %ld and %ld lessons\n", seconds() - t0, done, 100. * better / done, made[0], made[1]), fflush(stdout);
+      }
+    });
+    for (auto& x : th) x.join();
+    static const char* const names4[] = {"way for a walk", "walk for a way", "ways, groups open", "walks, groups open"};
+    for (auto& [k, y] : sums) printf("%-20s network %d width %4d: %ld cases, nothing found %.1f%%, as good as the best %.1f%%, minutes behind %.1f, %.0f ms\n", names4[k[0]], k[1], k[2], y.n, 100. * y.none / y.n, 100. * y.good / y.n, y.gap / y.n, y.ms / y.n);
+    if (!test) printf("%ld questions, a better answer found for %.0f%%; %ld and %ld lessons\n", done, 100. * better / max(1L, done), made[0], made[1]);
+    return 0;
+  }
   const char* lessonFile = getenv("LESSONS");
   ofstream wayFile, walkFile;
   if (lessonFile) wayFile.open(string(lessonFile) + ".ways", ios::binary | ios::app), walkFile.open(string(lessonFile) + ".walks", ios::binary | ios::app);
@@ -2109,6 +2237,13 @@ int main(int argc, char** argv) {
   // patterns at most; NEAR: a pattern brings in its neighbours if it is at most so many minutes behind the longest tour; EXPLORE: how much time goes to patterns that had little.
   // OUT.scan: the table; OUT.tours: every longer tour of every pattern from LEAST minutes on; both can be read again.
   if (const char* scanFiles = getenv("SCAN")) {
+    // GENERAL=NET (a network of general/): walks by the general search, which knows only the rules. KM5_GIFT and KM5_GIFTS (general/src/rules.h) say what a visit too many costs there
+    if (const char* g = getenv("GENERAL")) {
+      gen::initRules();
+      Fitter::generalNet = make_shared<gen::Net>();
+      if (!Fitter::generalNet->load(g)) { printf("cannot read %s\n", g); return 1; }
+      printf("walks by the general search, a visit too many costs %d minutes\n", gen::GIFT);
+    }
     auto number = [](const char* name, double usual2) { return getenv(name) ? atof(getenv(name)) : usual2; };
     const size_t mostNames = number("SCANMOST", 100000), mostNew = number("SPREADMOST", 0);
     const double leastValue = number("SCANLEAST", 10000), explore = number("EXPLORE", 100), nearBy = number("NEAR", 45), unit = number("UNIT", 8);
@@ -2200,10 +2335,25 @@ int main(int argc, char** argv) {
       if (f.best > longestTour) longestTour = f.best, printf("%d minutes after %.1f of %s\n", longestTour, f.time / 60, f.p->name.c_str()), fflush(stdout);
       if (f.best > top) top = f.best, printf("*** %d minutes: %s\n", top, movesText(f.bestTour).c_str()), fflush(stdout), ofstream(out + ".legal", ios::app) << top << '\t' << movesText(f.bestTour) << '\n';
     };
+    // OUT.near: minutes, visits too many, minutes of the processor, pattern, board (groups and square), way | walk
+    const int nearMost = (int)number("NEARMOST", -1);
+    ofstream nearFile;
+    if (nearMost >= 0) nearFile.open(out + ".near", ios::app);
+    mutex mu5;
+    auto noted = [&](Fitter& f, const FitPair& x) {   // caller holds f.mu
+      lock_guard<mutex> g(mu5);
+      char head[200];
+      snprintf(head, sizeof head, "%d\t%d\t%.2f\t%s\t%016llx %s\t", x.T, x.over, f.time / 60, f.p->name.c_str(), (unsigned long long)x.walk->low, nm(x.walk->square).c_str());
+      nearFile << head << movesText(x.way->m) << " / " << x.way->wait << " | " << movesText(x.walk->m) << endl;
+    };
     auto newFitter = [&](Pattern* q) -> Fitter& {
       auto f = make_unique<Fitter>();
       f->p = q, f->margin = margin, f->wayWide = wayWide, f->walkWide = walkWide, f->room = room, f->lambda = lambda, f->power = power, f->tired = tired, f->tell = told, f->halt = &halt, f->prior = blindly ? 10300 : 10000;
       if (const auto it = prices.find(q->name); it != prices.end()) f->prices = it->second, f->priced = true;
+      f->wayFix = (int)number("WAYFIX", 0), f->walkFix = (int)number("WALKFIX", 0), f->waysPer = (int)number("WAYSPER", 3), f->walksPer = (int)number("WALKSPER", 4);
+      f->generalShare = Fitter::generalNet ? number("GENSHARE", 1) : 0, f->generalWide = (int)number("GENWIDE", 200);
+      f->cut = (int)number("CUTFROM", 0), f->longest = (int)number("TMAX", 99999);   // only pairs of so many minutes
+      if (nearMost >= 0) f->nearMost = nearMost, f->nearPer = (int)number("NEARPER", 1e9), f->nearLeast = (int)number("NEARLEAST", 10383), f->note = noted;
       f->findHops(F);
       fitters.push_back(move(f));
       return *fitters.back();
@@ -2219,12 +2369,13 @@ int main(int argc, char** argv) {
         for (auto& x : it->second) if (!x.over) f.known = max(f.known, x.T);
         if (blindly) continue;
         f.prior = valueOf[p->name], s.begin(p.get());
+        const int cut0 = f.cut;
         for (auto& x : it->second) {
           Column a, c;
           if (!s.split(x.m, x.L, a, c)) continue;
           FitPair y;
           y.way = make_shared<Column>(a), y.walk = make_shared<Column>(c), y.over = f.excess(a, c), y.T = a.T + c.T;
-          if (!y.over && y.T > f.best) f.best = y.T, f.cut = y.T - margin, f.bestTour = x.m;
+          if (!y.over && y.T > f.best) f.best = y.T, f.cut = max(cut0, y.T - margin), f.bestTour = x.m;
           halves++, f.first.push_back(y.walk), f.put(y);
         }
         f.asked = 0, taken += !f.first.empty();
@@ -2252,6 +2403,11 @@ int main(int argc, char** argv) {
       return it->second;
     };
     auto usesName = [&](const Used& u) { if (u == usual) return string(); string s = " u:"; for (int q = 0; q < 64; q++) for (int k = 0; k < u[q]; k++) s += (s.back() == ':' ? "" : ",") + nm(q); return s; };
+    // CUTFROM: a bar that does not move, for example one minute above the record. Then a pattern is worth what its best pair is worth (40 minutes less for every visit too many), whatever legal tours it has.
+    const bool bar = number("CUTFROM", 0) > 0, spreadLevels = number("SPREADLEVELS", 1) > 0;
+    const double spreadAfter = number("SPREADAFTER", 60), mostTime = 60 * number("MOSTTIME", 1e6);   // seconds of a pattern before it brings in its neighbours; minutes that it gets at most
+    double topHope = 0;
+    auto worthOf = [&](const Fitter& f) { return bar ? (double)f.hope : (double)max<int>(f.best, f.hope); };
     auto spreadFrom2 = [&](Fitter& f) {   // caller holds mu
       f.spread = true;
       const string name = f.p->name;
@@ -2262,7 +2418,7 @@ int main(int argc, char** argv) {
       string a, b2, c, w, uses, h8, hex2;
       ss >> a >> b2 >> c;
       while (ss >> w) if (w == "h8") h8 = " h8"; else if (w[1] == ':') uses = " " + w; else hex2 = " " + w;
-      for (int by : {-1, 1}) l.push_back(a + " " + b2 + " " + to_string(f.p->up + by) + "/" + to_string(f.p->low + by) + hex2 + h8 + uses);
+      if (spreadLevels) for (int by : {-1, 1}) l.push_back(a + " " + b2 + " " + to_string(f.p->up + by) + "/" + to_string(f.p->low + by) + hex2 + h8 + uses);
       if (h8.empty()) l.push_back(a + " " + b2 + " " + c + hex2 + " h8" + uses);
       for (auto& u : usesFor(f.p->dance)) if (u != f.p->used) l.push_back(a + " " + b2 + " " + c + hex2 + h8 + usesName(u));
       for (u64 d : sets) if (PC(d ^ f.p->dance) == 2) for (auto& u : usesFor(d)) if (int all = accumulate(u.begin(), u.end(), 0); all <= 1 || u == f.p->used) l.push_back(a + " " + b2 + " " + c + (d == USUAL ? "" : " " + hexOf(d)) + h8 + usesName(u));
@@ -2273,7 +2429,7 @@ int main(int argc, char** argv) {
         if (patterns.size() == before) continue;
         if (!climbsFor(patterns.back()->dance, patterns.back()->used)) { patterns.pop_back(); noClimb++; continue; }
         Fitter& g = newFitter(patterns.back().get());
-        added++, g.from = name, g.prior = f.best - 25;
+        added++, g.from = name, g.prior = worthOf(f) - 25;
         if (!g.priced && f.priced) g.prices = f.prices, g.priced = true;
         lock_guard<mutex> g2(f.mu);
         for (size_t i = 0; i < f.elite.size() && i < 60; i++) g.foreign.push_back(f.elite[i]);
@@ -2281,19 +2437,21 @@ int main(int argc, char** argv) {
     };
     // Every third time a pattern that had no time yet (the most promising first), otherwise the one that may still become the best: its longest tour (or its best pair, 40 minutes less for every visit
     // too many) and what a pattern usually gains after so much time. The best pattern from nothing: 15 to 200 minutes behind its end after 6 seconds, 15 to 75 after 30, 15 after one to twenty minutes.
-    long picks = 0;
+    const double look = number("LOOK", 2), firstShare = number("FIRSTSHARE", 1. / 3);   // seconds of a first look; share of the picks that go to patterns without one
+    u64 pickDice = 88172645463325252ULL ^ (u64)time(nullptr) << 8;
     auto pick = [&]() -> Fitter* {   // caller holds mu
       Fitter *b2 = nullptr, *b3 = nullptr;
       double high = -1e9, high3 = -1e9;
       for (auto& f : fitters) {
-        const double t = (f->time + (f->time < 2 ? 2 : unit) * f->busy) / 60;
+        const double t = (f->time + (f->time < look ? look : unit) * f->busy) / 60;
         if (f->time < .5) { if (!f->busy && f->prior > high3) high3 = f->prior, b3 = f.get(); continue; }
-        double v = max<int>(f->best, f->hope);
+        if (f->time > mostTime) continue;
+        double v = worthOf(*f);
         if (v < 9000) v = 9700;
         v += explore / sqrt(t + .06);
         if (v > high) high = v, b2 = f.get();
       }
-      return b3 && (!b2 || picks++ % 3 == 0) ? b3 : b2 ? b2 : fitters[0].get();
+      return b3 && (!b2 || uniform01(pickDice) < firstShare) ? b3 : b2 ? b2 : fitters[0].get();
     };
     vector<thread> th;
     for (int id = 0; id < threads; id++) th.emplace_back([&, id] {
@@ -2305,18 +2463,19 @@ int main(int argc, char** argv) {
       while (!halt) {
         Fitter* f;
         { lock_guard<mutex> g(mu); f = pick(), f->busy++, f->archiveMost = fitters.size() < 60 || f->best >= longestTour - 30 ? 30000 : 3000; }
-        f->work(*s, f->time < 2 ? 2 : unit);
+        f->work(*s, f->time < look ? look : unit);
         lock_guard<mutex> g(mu);
         f->busy--;
-        if (added < mostNew && !f->spread && f->time > 60 && f->best >= longestTour - nearBy) spreadFrom2(*f);
+        topHope = max(topHope, (double)f->hope);
+        if (added < mostNew && !f->spread && f->time > spreadAfter && (bar ? f->hope >= topHope - nearBy : f->best >= longestTour - nearBy)) spreadFrom2(*f);
       }
       if (Fitter::counting && !id) printf("thread 0: ways %ld runs %.0f s, walks %ld runs %.0f s, %ld of their dances played %.0f s\n", s->wayRuns, s->waySeconds, s->walkRuns, s->walkSeconds, s->dancesPlayed, s->danceSeconds), fflush(stdout);
     });
     auto table = [&](bool last) {   // caller holds mu
       vector<Fitter*> l;
       for (auto& f : fitters) l.push_back(f.get());
-      stable_sort(l.begin(), l.end(), [](auto a, auto b2) { return a->best > b2->best; });
-      { ofstream f(out + ".scan"); for (auto x : l) f << (int)x->best << '\t' << x->known << '\t' << fixed << setprecision(1) << x->time / 60 << '\t' << x->bestTime / 60 << '\t' << x->steps << '\t' << x->longestWith(1) << '\t' << x->longestWith(2) << '\t' << (int)x->hope << '\t' << x->hopPairs << '\t' << x->p->name << '\t' << x->from << '\n'; }
+      stable_sort(l.begin(), l.end(), [&](auto a, auto b2) { return bar ? a->hope > b2->hope : a->best > b2->best; });
+      { ofstream f(out + ".scan"); for (auto x : l) f << (int)x->best << '\t' << x->known << '\t' << fixed << setprecision(1) << x->time / 60 << '\t' << x->bestTime / 60 << '\t' << x->steps << '\t' << x->longestWith(1) << '\t' << x->longestWith(2) << '\t' << (int)x->hope << '\t' << x->hopPairs << '\t' << x->p->name << '\t' << x->from << '\t' << x->fewest << '\t' << x->fewestT << '\t' << x->fewestTime / 60 << '\n'; }
       double all = 0;
       int begun = 0, reached = 0, longer = 0, behind = 0, withKnown = 0;
       double gap = 0;
@@ -2325,11 +2484,12 @@ int main(int argc, char** argv) {
       char c[32];
       strftime(c, sizeof c, "%H:%M:%S", localtime(&t3));
       printf("%s %zu patterns (%zu new), %d begun, %.0f minutes of the processor; %d with a tour from before: %d as long or longer (%d longer), %d more than 20 minutes shorter, %.1f behind on average; %ld gains; best:", c, l.size(), added, begun, all, withKnown, reached, longer, behind, gap / max(1, withKnown), improved);
-      for (size_t i = 0; i < l.size() && i < (last ? 30 : 10); i++) printf("%s%d (%.0f) %s", i ? " | " : " ", (int)l[i]->best, l[i]->time / 60, l[i]->p->name.c_str());
+      for (size_t i = 0; i < l.size() && i < (last ? 30 : 10); i++) if (bar) printf("%s%d-%d (%.0f) %s", i ? " | " : " ", l[i]->fewestT, l[i]->fewest, l[i]->time / 60, l[i]->p->name.c_str()); else printf("%s%d (%.0f) %s", i ? " | " : " ", (int)l[i]->best, l[i]->time / 60, l[i]->p->name.c_str());
       printf("\n"), fflush(stdout);
     };
     for (double shown = seconds(); !stop();) {
       this_thread::sleep_for(chrono::seconds(1));
+      if (mostTime < 1e7) { lock_guard<mutex> g(mu); if (all_of(fitters.begin(), fitters.end(), [&](auto& f) { return f->time > mostTime; })) break; }   // every pattern had its time
       if (seconds() - shown < 60) continue;
       shown = seconds();
       lock_guard<mutex> g(mu);
