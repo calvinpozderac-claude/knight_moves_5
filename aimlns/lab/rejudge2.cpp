@@ -66,8 +66,9 @@ int main(int argc, char** argv) {
   pass(jobs.size(), w2, true);
   sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) { return a.T > b.T; });
   ofstream out(argv[1]), whole(string(argv[1]) + ".tours");
+  const int most = getenv("TOURS") ? atoi(getenv("TOURS")) : 3000;   // so many tours are written
   int n = 0;
-  for (auto& j : jobs) if (j.T > 0) { out << j.T << '\t' << j.c[1] << '\t' << j.c[2] << '\t' << j.c[3] << '\n'; if (n++ < 3000) whole << j.T << "\t0\t" << j.c[1] << '\t' << j.c[2] << '\t' << j.c[4] << '\n'; }
+  for (auto& j : jobs) if (j.T > 0) { out << j.T << '\t' << j.c[1] << '\t' << j.c[2] << '\t' << j.c[3] << '\n'; if (n++ < most) whole << j.T << "\t0\t" << j.c[1] << '\t' << j.c[2] << '\t' << j.c[4] << '\n'; }
   printf("%d played after %.0f s; best:", n, seconds() - t0);
   for (int i = 0; i < min(n, 40); i++) printf(" %d(was %.0f)", jobs[i].T, jobs[i].old);
   printf("\n");

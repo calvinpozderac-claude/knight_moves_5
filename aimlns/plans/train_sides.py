@@ -152,6 +152,13 @@ def lessons(files, m, most):
     return [np.concatenate(x) for x in (rows, known, weight, price, entry)]
 
 
+def bag(index, table, weight):
+    """embedding_bag that leaves out what has no weight: more than half of all places"""
+    on = weight != 0
+    count = on.sum(1)
+    return F.embedding_bag(index[on], table, torch.cat([count.new_zeros(1), count.cumsum(0)[:-1]]), per_sample_weights=weight[on], mode='sum')
+
+
 class Net(torch.nn.Module):
     def __init__(self, m, parts, later=None):
         super().__init__()
@@ -177,7 +184,7 @@ class Net(torch.nn.Module):
         i0 = torch.where(none, last, torch.where(place, K * m.BASE + row - m.BASE, k * m.BASE + row))
         i1 = torch.where(none | place, last, (k + 1) * m.BASE + row)
         a = torch.where(none | place, torch.zeros_like(a), a)
-        s = F.embedding_bag(torch.cat([i0, i1], 2).reshape(B * n, 2 * R), self.table, per_sample_weights=torch.cat([1 - a, a], 2).reshape(B * n, 2 * R), mode='sum')
+        s = bag(torch.cat([i0, i1], 2).reshape(B * n, 2 * R), self.table, torch.cat([torch.where(none, torch.zeros_like(a), 1 - a), a], 2).reshape(B * n, 2 * R))
         v = torch.where(none | place, 0, row % 4)
         idx = row if m.kind == 1 else (row // 16 * 2 + (row // 4 % 2)) * 4 + v
         zero, I, A = self.later.shape[0] - 1, [], []
@@ -189,7 +196,7 @@ class Net(torch.nn.Module):
             j0 = (nth * K + k2) * self.few + idx
             I += [torch.where(on, j0, zero), torch.where(on, j0 + self.few, zero)]
             A += [torch.where(on, 1 - a2, torch.zeros_like(a2)), torch.where(on, a2, torch.zeros_like(a2))]
-        s = s + F.embedding_bag(torch.cat(I, 2).reshape(B * n, 4 * R), self.later, per_sample_weights=torch.cat(A, 2).reshape(B * n, 4 * R), mode='sum')
+        s = s + bag(torch.cat(I, 2).reshape(B * n, 4 * R), self.later, torch.cat(A, 2).reshape(B * n, 4 * R))
         if m.kind == 1 and entry is not None:      # the same for all positions of a lesson
             e = torch.arange(64, device=row.device)[None] * m.STEPS + entry.long()
             e = torch.where(entry < 0, last, K * m.BASE + 129 + e)
@@ -237,7 +244,8 @@ def main():
     later = None
     try:
         with open(a.net + '.more', 'rb') as f:
-            head = struct.unpack('<4i', f.read(16)); later = np.fromfile(f, np.float32); assert head[1] == len(parts[2])
+            head = struct.unpack('<4i', f.read(16)); later = np.fromfile(f, np.float32)
+            if head[1] != len(parts[2]): later = None      # a network of another size begins without
     except FileNotFoundError: pass
     net = Net(m, parts, later).to(dev)
     get = lambda i: row[i.cpu()].to(dev, non_blocking=True).to(torch.int64)

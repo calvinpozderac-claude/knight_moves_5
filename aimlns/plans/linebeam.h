@@ -140,7 +140,7 @@ struct LineBeam {
   int8_t target[64];
   vector<float> table;   // of the network, for the prices of this problem
   int entryAt = 64;
-  int same = 40, open = 6, layer = 0;
+  int same = getenv("LINE_SAME") ? atoi(getenv("LINE_SAME")) : 40, open = 6, layer = 0;   // same: positions with the same heights and the same square of the knight that may be kept
   // How many different levels of points that still have to sink a position may have after so many jumps. Until 2026-12-29 there was a tighter limit (0 more), taken over from the first
   // version of the beam: most of the best known ways stand exactly on it, and some of them are beyond it.
   static inline const int moreLevels = getenv("LINE_LEVELS") ? atoi(getenv("LINE_LEVELS")) : 3;
@@ -162,6 +162,9 @@ struct LineBeam {
   vector<State> cur, next, look;
   vector<Child> v;
   unordered_map<u64, Found> found;
+  // Known good ways that stay in the beam to their end, whatever the network thinks of them: all positions after the climb, the first one among the starts. So the beam also looks at
+  // everything that differs from one of them in a few jumps. To be set before run().
+  vector<vector<State>> seeds;
 
   void begin() {
     for (int q = 0; q < 64; q++) target[q] = !(G.dance >> q & 1) ? (G.end[q] == G.up ? 4 : 0) : LineNet::danceSlot(G.label[q][0] - G.label[q][1]);
@@ -195,6 +198,7 @@ struct LineBeam {
     int first = 0;
     for (int i = 0; i < 64; i++) first += s0.z[i];
     cur = starts, found.clear(), hist.assign(1, {});
+    float tooDear = 1e30f;
     for (int i = 0; i < (int)cur.size(); i++) hist[0].push_back({i, 0, 0});
     if (lost) *lost = -1;
     const bool ranked = net && sharp;
@@ -212,7 +216,20 @@ struct LineBeam {
       if (at < 0) return 0;
     }
     bool gone = false;
+    vector<int> seedAt(seeds.size(), -1);   // where the seeds are in `cur`
+    vector<Child> seedNext(seeds.size());
+    vector<vector<int>> seedsOf;
+    if (!seeds.empty()) {
+      unordered_map<u64, int> where;
+      auto keyOf = [](const State& s) { return mixKey(hashHeights(s.z) ^ ZP[s.pos], s.b0, s.b1); };
+      for (int i = 0; i < (int)cur.size(); i++) where.emplace(keyOf(cur[i]), i);
+      for (size_t k = 0; k < seeds.size(); k++) if (seeds[k].size() > 1) if (const auto it = where.find(keyOf(seeds[k][0])); it != where.end() && alike(cur[it->second], seeds[k][0])) seedAt[k] = it->second;
+    }
     for (int j = 0; j < jumps && !cur.empty(); j++) {
+      if (!seeds.empty()) {
+        seedsOf.assign(cur.size(), {});
+        for (size_t k = 0; k < seeds.size(); k++) { seedNext[k].parent = -1; if (seedAt[k] >= 0) seedsOf[seedAt[k]].push_back(k); }
+      }
       v.clear(), sums.clear();
       const int tooMany = max(3, 15 - (int)(.45 * j)) + moreLevels;
       int good = -1;
@@ -264,7 +281,8 @@ struct LineBeam {
           if (have[D]) return known[D];
           have[D] = true;
           level_(D);
-          known[D] = judge(G, z);
+          static const bool plainJudge = getenv("LINE_PLAINJUDGE") != nullptr;
+          known[D] = judge(G, z, plainJudge ? 0 : (b0 | b1) & ~G.dance & ~(1ULL << 63));
           if (!D || !known[D].ok || !known[D].done) return known[D];
           known[D].ok = false;   // the board
           float cost = s.sc + G.entry[p] - (level ? 0 : D) + (loose ? looseHeight(z) : 0);
@@ -277,8 +295,20 @@ struct LineBeam {
           u64 h = (lowSet * 0x9E3779B97F4A7C15ULL) ^ (u64)(p * 1000 + x.gain) * 0xC2B2AE3D27D4EB4FULL;
           h = (h ^ s.b0) * 0xBF58476D1CE4E5B9ULL, h = (h ^ h >> 31 ^ s.b1) * 0x94D049BB133111EBULL;
           const auto it = found.find(h);
-          if (it == found.end()) { if (found.size() < most * 4) found[h] = x; }
-          else if (cost < it->second.cost) it->second = x;
+          // When there are too many, the most expensive ones go. (Until 2026-12-30 the first ones stayed and all later ones were lost. For a board with given groups the list was full of ways to
+          // other boards before the right ones came: for a third of the boards of known tours the search said that there is no way at all.)
+          if (it != found.end()) { if (cost < it->second.cost) it->second = x; }
+          else if (cost < tooDear) {
+            found[h] = x;
+            if (found.size() >= most * 8) {
+              vector<float> c;
+              c.reserve(found.size());
+              for (auto& y : found) c.push_back(y.second.cost);
+              nth_element(c.begin(), c.begin() + most * 4, c.end());
+              tooDear = c[most * 4];
+              for (auto y = found.begin(); y != found.end();) if (y->second.cost >= tooDear) y = found.erase(y); else ++y;
+            }
+          }
           return known[D];
         };
         if (goal > -100 && A > goal && A - goal <= deepest) after(A - goal);
@@ -320,6 +350,9 @@ struct LineBeam {
         if (aim && i == at && !gone && j + 1 < (int)aim->size())
           for (int c = v.size() - 1; c >= 0 && v[c].parent == i; c--)
             if (State o; v[c].q == (*aim)[j + 1].pos && step(s, v[c].D, v[c].q, o) && alike(o, (*aim)[j + 1])) { good = c; break; }
+        if (!seeds.empty()) for (int k : seedsOf[i]) if (j + 1 < (int)seeds[k].size())
+          for (int c = v.size() - 1; c >= 0 && v[c].parent == i; c--)
+            if (State o; v[c].q == seeds[k][j + 1].pos && step(s, v[c].D, v[c].q, o) && alike(o, seeds[k][j + 1])) { seedNext[k] = v[c]; break; }
       }
       if (v.empty()) break;
       const Child own = good >= 0 ? v[good] : Child();
@@ -362,10 +395,25 @@ struct LineBeam {
         next.push_back(o), from.push_back(x.sum);
       };
       if (lessons && good >= 0) keep(own, true), now = 0;
+      const auto equal = [](const Child& a, const Child& b) { return a.parent == b.parent && a.q == b.q && a.D == b.D; };
+      vector<Child> carried;
+      if (!seeds.empty()) for (size_t k = 0; k < seeds.size(); k++) {
+        seedAt[k] = -1;
+        const Child& x = seedNext[k];
+        if (x.parent < 0) continue;
+        if (now == 0 && equal(x, own)) { seedAt[k] = 0; continue; }
+        for (size_t c = 0; c < carried.size() && seedAt[k] < 0; c++) if (equal(x, carried[c])) seedAt[k] = (int)c + (now == 0);
+        if (seedAt[k] >= 0) continue;
+        const int before2 = next.size();
+        keep(x, true);
+        if ((int)next.size() > before2) carried.push_back(x), seedAt[k] = before2;
+      }
       for (auto& x : v) {
         if ((int)next.size() >= width) break;
-        if (now == 0 && x.parent == own.parent && x.q == own.q && x.D == own.D) continue;
-        keep(x, false);
+        if (now == 0 && equal(x, own)) continue;
+        bool there = false;
+        for (auto& y : carried) if (equal(x, y)) { there = true; break; }
+        if (!there) keep(x, false);
       }
       if (aim && !lessons && !gone && j + 1 < (int)aim->size()) {
         for (int i = 0; i < (int)next.size() && now < 0; i++) if (alike(next[i], (*aim)[j + 1])) now = i;

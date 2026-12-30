@@ -244,14 +244,46 @@ If the walk search is that weak under prices, how good is it with the visits tha
 than 30 minutes better than the search had rated them, up to 240 minutes**, for example 10,101 to 10,231. Boards that a narrow beam rates too low are not kept at all, so far more must have been lost that way. The judgement of all
 stored boards on 2026-12-28 did not see this, because it began with beams of 60.
 
-Running: all 62,277 stored boards from 10,100 minutes on with beams of 3,000 and the best 8,000 of them with 30,000 (`lab/rejudge2.cpp`); lessons for the walk network from beams of up to 20,000 (`lab/widewalks.cpp`) and training with
-boards kept apart for the test (`plans/train_plain.py`). Then the search over boards again with the new network.
+Then all 62,277 stored boards from 10,100 minutes on were judged with beams of 3,000 positions and the best 8,000 of them with 30,000 (`lab/rejudge2.cpp`). Some gain up to 240 minutes, but **none of them has a tour above 10,382**. The
+walk network did not get better from 800,000 lessons of such wide beams, nor did a network of twice the size (`lab/widewalks.cpp`, `plans/train_plain.py`; at width 25 all three stay 41 to 93 minutes behind the best walk, at 300 about 7). So the
+judgement of a board is not what is missing any more, it only has to be made with 300 positions instead of 25.
+
+An upper bound for walks with a price for every condition (Lagrange, `src/walkbound.h`) is right, but 170 minutes too high on average. As a guide for the beam it is much worse than the network.
+
+## The exact search knew only its own kind of ways (morning of 2026-12-30)
+
+The beam over ways (climb and gathering) had passed its test in the linear programs: there it was 28 minutes behind the best answer with 300 positions. For boards of tours that nearly fit it found *no way at all*, although the tour itself
+is one. Of the 8,150 boards that `twosides.cpp` had closed on 2026-12-29, 2,609 were closed for that reason. A test with **known ways of every kind** (184,919 stored boards, 100,000 whole tours made from them, 10,000 tours, 6,500 near misses;
+prices and conditions of every kind; one board in 20 kept apart; `plans/waylab.cpp`) showed how blind it was:
+
+| Way network, width 1,000 | no way found | minutes behind the best answer |
+|---|---|---|
+| the ones used so far (S2, E3) | 80 to 97 % | 160 to 190 |
+| first round of lessons from all known ways | 42 % | 92 |
+| second round, with the mistakes of the first network | 21 % | 52 |
+| third | 7.5 % | 16 |
+| **seventh** | **1.3 %** | **4** (legal tours: always found, 0.6) |
+
+A round takes five minutes: lessons with the newest network, training, test. What makes the difference is that every network learns from its *own* mistakes. The same for walks with open groups (`WALKLAB` in `plans/patterns.cpp`): nothing found
+at width 60 for 10 % of the questions before, 3 % after one round; at width 600 now 5 minutes behind instead of 25.
+
+Three faults came to light on the way:
+- **A full list.** The beam kept only the first few thousand ways that reached a board and dropped all later ones. For a board with given groups the list was full of ways to other boards before the right one came. Now the most expensive ones go.
+- **The wrong climbs.** It began with the 800 cheapest climbs and some others by chance. But the 14,129 known climbs leave only 643 different positions, and a board may need a certain one. Now the two cheapest of every position are in.
+- **Hopeless positions** in which a dance square can no longer get into the group it must stand in are given up at once.
+
+**The catch:** networks that are good on everything are worse on the questions of the linear programs, where all known answers are worth nearly the same (60 fixed questions, minutes behind the best answer known by now, ways / walks at width
+1,000: E3 13 / 53, trained on everything 44 / 57, trained on both 15 / 47). So several networks work together, and known ways and walks come into the linear program first, before any beam is asked.
+
+What the bounds say now, for tours with one more wait of each group ("class 1", 10,418 minutes and more):
+- **Boards of near misses**: the first 157 of 541 have been looked at again, those with the longest tours first. The linear program reaches 10,433 at most, and every one of them is closed after 1 to 5 nodes. The twelve best ones with hops: 10,435 (one 10,460), closed as well.
+- **The best pattern**: the linear program at the root is 10,478 (10,446 to 10,468 from nothing, depending on the networks). Its tree is running.
 
 ## What comes next
 
-1. **The walk network from wide beams**, and with it the fast search over boards again, first for the usual dance squares, then for the others.
-2. The same for the network of the boards themselves, if it turns out to have the same weakness.
-3. The linear programs only after their beams pass both tests. They stay the only way to say anything about the maximum, but at present they say nothing.
+1. The tree of the best pattern for class 1, then the same with hops, then the other living patterns.
+2. The boards of all tours from 10,360 minutes on once more with the new way networks, for anything between 10,383 and 10,418.
+3. A new map of all patterns: the old one (18,487 patterns, 17,000 of them "without any way") was drawn by the blind networks.
 
 Closed since the morning: climbs without a dance visit or with one of the other colour (none with up to 28 jumps, the usual one has 23).
 

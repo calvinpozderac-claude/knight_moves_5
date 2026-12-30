@@ -30,8 +30,8 @@ struct Judged {
   float h;     // what is still to come, at least roughly
 };
 
-// z: levels after a wait
-static Judged judge(const Goal& G, const int16_t* z) {
+// z: levels after a wait. can: squares with visits left (or 0: not known), to see earlier that a dance square can no longer get into the group that `label` demands
+static Judged judge(const Goal& G, const int16_t* z, u64 can = 0) {
   const Judged dead{false, false, 0, 0};
   int8_t at[96];  // where the points on a level end, 127: none there
   memset(at, 127, sizeof at);
@@ -43,6 +43,22 @@ static Judged judge(const Goal& G, const int16_t* z) {
       at[x] = e;
       if (z[q] != e) groups++, highest = max<int>(highest, z[q]);
     } else if (at[x] != e) return dead;  // two groups that would have to part again
+  }
+  if (can) {
+    int top[2] = {-100, -100};   // highest level of the points that still have to sink to the lower / the upper group
+    for (u64 t = G.rest; t; t &= t - 1) { const int q = __builtin_ctzll(t); if (z[q] != G.end[q]) { int& m = top[G.end[q] != G.low]; m = max<int>(m, z[q]); } }
+    for (u64 t = G.dance; t; t &= t - 1) {
+      const int s = __builtin_ctzll(t), y = z[s], o = 63 - s;
+      const bool mustLow = G.label[s][0] >= 1000, mustUp = G.label[s][1] >= 1000;
+      if (!mustLow && !mustUp) continue;
+      const int e = y >= -24 && y + 24 < 96 ? at[y + 24] : 127;
+      const bool lift = can >> o & 1 && z[o] > G.end[o];   // a wait on the opposite square is still possible
+      if (e != 127 && e != (mustLow ? G.low : G.up)) {     // it sinks with the wrong group
+        if (!lift || (mustLow && top[0] <= G.low)) return dead;
+      } else if (e == 127) {                               // it stands alone and waits for a group
+        if (mustLow ? y > G.low && top[0] < y && !(lift && top[1] >= y && top[0] > G.low) : y > G.up ? top[1] < y && !(lift && top[0] >= y) : y < G.up && !lift) return dead;
+      }
+    }
   }
   for (u64 t = G.rest & G.spares; t; t &= t - 1) {  // a wait on their opposite can lift these
     const int q = __builtin_ctzll(t), x = z[q] + 24, e = G.end[q];

@@ -98,6 +98,7 @@ struct Walk2 {
   vector<Cap> caps;
   Toll* toll = nullptr;   // prices of groups of squares (plans/patterns.cpp): what the walk will probably pay counts in the score, not in the value
   int nowLevel = 0;
+  vector<int> carried;   // children that stay because of `seeds`, in the order of their places in the next beam
   bool within_(u64 v0, u64 v1, int via = -1) const { for (auto& c : caps) if (PC(v0 & c.squares) + 2 * PC(v1 & c.squares) - (via >= 0 && c.squares >> via & 1) < c.floor) return false; return true; }
   bool playable = false;  // false: `best` leaves dance squares in the wrong group (WRONG minutes off for each), so it only says how good the board may be
   int first;     // square of the first sit, set by steps()
@@ -246,6 +247,36 @@ struct Walk2 {
     s0.mids = PC(between);
     return ready = true;
   }
+  // Another opinion on a position: what it can still reach at most (walkbound.h). guideShare: its part of the score, the rest is the network's
+  struct Guide { virtual float total(const Pos& s) const = 0; virtual ~Guide() {} };
+  const Guide* guide = nullptr;
+  float guideShare = 1;
+  // Known good walks that stay in the beam to their end, whatever the network thinks of them, as (levels to wait, next square), the last square being the first one of the dance. So the search
+  // also looks at everything that differs from one of them in a few jumps. To be set before run(); what cannot be followed any more is dropped.
+  struct Seed { int start = 0; vector<pair<int, int>> steps; int k = 0, at = -1; bool waited = false; };
+  vector<Seed> seeds;
+  long seedSteps = 0, seedsLost = 0;
+  // the child of `s` (one of next[from..]) that makes the next act of a seed, or -1
+  int followSeed(const Pos& s, Seed& x, int from) {
+    const auto& st = x.steps;
+    int j = x.k;
+    while (j < (int)st.size() && !(st[j].first > 0 && (j > x.k || !x.waited))) j++;
+    if (j >= (int)st.size()) return -1;   // the walk is over
+    auto square = [&](int i) { return i ? st[i - 1].second : x.start; };
+    u64 v0 = s.v0, v1 = s.v1;
+    for (int i = x.k + 1; i <= j; i++) useVisit(v0, v1, square(i));
+    u64 x0 = v0, x1 = v1;
+    useVisit(x0, x1, square(j + 1));
+    int hit = -1;
+    for (int i = from; i < (int)next.size(); i++) {
+      const Pos& n = next[i];
+      if ((n.waited && n.pos == square(j) && n.v0 == v0 && n.v1 == v1 && st[j].first == 1) || (!n.waited && n.pos == square(j + 1) && n.v0 == x0 && n.v1 == x1 && acts[n.act].levels == st[j].first))
+        if (hit < 0 || n.score > next[hit].score) hit = i;
+    }
+    if (hit < 0) { seedsLost++; return -1; }
+    x.waited = next[hit].waited, x.k = x.waited ? j : j + 1, seedSteps++;
+    return hit;
+  }
   // best walk with exactly `exchanges` exchanges
   double run(int width, u64 seed, int exchanges) {
     best = -1e9, bestAct = -1;
@@ -276,10 +307,18 @@ struct Walk2 {
     int lastEnd = 0;
     size_t tableSize = 1;
     while (tableSize < (size_t)width * 4) tableSize <<= 1;
+    for (auto& x : seeds) { x.k = 0, x.waited = false, x.at = -1; for (int i = 0; i < (int)cur.size() && x.at < 0; i++) if (cur[i].pos == x.start) x.at = i; }
     for (int level = 0; level < 48 && !cur.empty(); level++) {
       next.clear();
       const size_t ends = allEnds ? allEnds->size() : 0;
-      for (int i = 0; i < (int)cur.size(); i++) expand(cur[i], i, level);
+      carried.clear();
+      for (int i = 0; i < (int)cur.size(); i++) {
+        const int from = next.size(), usual = paths;
+        for (auto& x : seeds) if (x.at == i) paths = 8;   // the way of a seed to its next wait is often not one of the cheapest three
+        expand(cur[i], i, level);
+        paths = usual;
+        for (auto& x : seeds) if (x.at == i) { const int hit = followSeed(cur[i], x, from); x.at = -1 - (hit < 0 ? 0 : hit + 1); }   // -1: gone; otherwise the number of the child, to be turned into its place below
+      }
       if (priced && allEnds && best > -1e8) {   // with prices a walk does not get better by getting longer and longer
         if (allEnds->size() > ends) lastEnd = level;
         if (level > lastEnd + 4) break;
@@ -302,6 +341,18 @@ struct Walk2 {
       // positions with bought visits may not crowd out the others
       static constexpr float share[] = {.45f, .3f, .2f, .15f, .1f, .1f, .1f, .1f};
       int bought[8] = {};
+      for (auto& x : seeds) if (x.at < -1) {
+        const int child = -2 - x.at;
+        x.at = -1;
+        for (size_t c = 0; c < carried.size() && x.at < 0; c++) if (carried[c] == child) x.at = c;
+        if (x.at >= 0) continue;
+        const Pos& s = next[child];
+        const u64 groups = (groupKey(s) ^ (u64)s.gifts * 0xD1B54A32D192ED03ULL) | 1, h = mixKey(s.v0, s.v1, groups ^ (u64)(s.pos + 64 * s.waited + 128 * (s.midAt + 1)) * 0xA0761D6478BD642FULL) | 1;
+        size_t p = h & (tableSize - 1);
+        while (table[p] && table[p] != h) p = (p + 1) & (tableSize - 1);
+        if (table[p]) { for (size_t c = 0; c < kept.size(); c++) if (kept[c].v0 == s.v0 && kept[c].v1 == s.v1 && kept[c].pos == s.pos && kept[c].waited == s.waited && kept[c].y == s.y) { x.at = c; break; } continue; }
+        table[p] = h, x.at = kept.size(), carried.push_back(child), kept.push_back(s);
+      }
       for (size_t k = 0; k < look && (int)kept.size() < width; k++) {
         if (k >= sorted) sortMore();
         const Pos& s = next[order[k].second];
@@ -427,6 +478,7 @@ struct Walk2 {
 
  private:
   friend struct Lab2;
+  friend struct WalkBound;   // walkbound.h
   static constexpr float WRONG = 260;
   static constexpr float PAIR = 357;  // what a pair brings that must be played early: taken off then and given back at the end, so that positions before and after it can be compared
   const Families::Family* fam = nullptr;
@@ -526,7 +578,8 @@ struct Walk2 {
   void push(Pos& t, const Act& a, int from) {
     if (t.gifts > mostGifts || (!caps.empty() && !within_(t.v0, t.v1))) return;
     t.parent = from, t.act = acts.size();
-    t.score = learned(t);
+    t.score = guide && guideShare >= 1 ? 0 : learned(t);
+    if (guide) { const float g = guide->total(t); if (g < -1e5f) return; t.score = guideShare >= 1 ? g : guideShare * g + (1 - guideShare) * t.score; }
     if (toll) t.score -= toll->at(nowLevel, t.v0 & ~H, t.v1 & ~H);
     if (noise > 0) rng(noiseState), t.score += noise * (float)((noiseState >> 40) * (1.0 / (1 << 24)));
     acts.push_back(a), next.push_back(t);

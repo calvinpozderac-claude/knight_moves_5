@@ -11,7 +11,9 @@
 #include "mergelib.cpp"
 #include <atomic>
 #include <mutex>
-struct Climb { State s; vector<Move> m; };
+struct Climb { State s; vector<Move> m; int shape = 0; };   // shape: climbs with the same number leave the same heights and stand on the same square
+static int climbShapes = 0;
+template <class V> static void numberShapes(V& climbs) { unordered_map<u64, int> n; for (auto& c : climbs) c.shape = n.emplace(hashHeights(c.s.z) ^ ZP[c.s.pos], (int)n.size()).first->second; climbShapes = n.size(); }
 struct Three { u64 a = 0, b = 0, c = 0; bool operator==(const Three& o) const { return a == o.a && b == o.b && c == o.c; } };   // squares with at least one, two, three visits
 struct HashThree { size_t operator()(const Three& t) const { return mixKey(t.a, t.b, t.c * 0x9E3779B97F4A7C15ULL); } };
 static double uniform01(u64& r) { return (rng(r) >> 11) * 0x1p-53; }
@@ -350,6 +352,63 @@ struct Search {
     return c.parts > 0;
   }
   // what the beams find at even prices against the two columns of a tour
+  // WAYTEST=LEVEL[,LEVEL]: where does the beam lose the way of a known tour, if every visit has the same price? One row for each width: jump after which it is gone, jumps of the whole way, minutes behind the best one found
+  string wayTest(const vector<Move>& tour, int L, float level, const vector<int>& widths) {
+    Column a, c;
+    if (!split(tour, L, a, c)) return "cannot be split";
+    float price[64];
+    for (int q = 0; q < 64; q++) price[q] = G.price[q] = q && q < 63 && !(dance >> q & 1) ? level : 0;
+    b.G = G, b.gift = 0, b.mostGifts = 0, b.scale = scaleOf(price), b.loose = away;
+    State s;
+    vector<Move> climb(a.m.begin(), a.m.begin() + a.parts);
+    vector<State> aim, from;
+    bool ok = replay(climb, s);
+    for (size_t i = a.parts; ok; i++) {
+      State x = s, n;
+      x.in = 0, x.ex = x.pd = 0, aim.push_back(x);
+      if (i == a.m.size()) break;
+      const int g = PC(atLevel(s.z, s.z[s.pos]) & ~(1ULL << (63 - s.pos)));
+      ok = step(s, a.m[i].w / g, a.m[i].q, n), s = n;
+    }
+    if (!ok) return "cannot be played";
+    vector<pair<float, int>> order;
+    bool have = false;
+    for (int i = 0; i < (int)climbs.size(); i++) {
+      const State& x = climbs[i].s;
+      float cost = firstSum - x.T;
+      bool room = true;
+      for (int q = 0; q < 63 && room; q++) { const int n = 3 - visitsLeft(x, q) + (q == x.pos); room = dance >> q & 1 ? n == used[q] || (n < used[q] && q != 61) : true; cost += price[q] * n; }
+      if (!room) continue;
+      for (int q = 0; q < 64; q++) cost -= x.z[q];
+      State y = x;
+      y.in = 0, y.ex = y.pd = 0;
+      if (LineBeam::alike(y, aim[0])) have = true, cost -= 1e6;
+      order.push_back({cost, i});
+    }
+    sort(order.begin(), order.end());
+    vector<int8_t> had(climbShapes, 0);
+    size_t first = 0;
+    for (size_t i = 0; i < order.size(); i++) if (auto& h = had[climbs[order[i].second].shape]; h < 2) h++, swap(order[first++], order[i]);
+    order.resize(first);
+    for (auto& [cost, i] : order) { State x = climbs[i].s; x.in = 0, x.pd = 0, x.ex = 0, x.sc = cost < -5e5 ? cost + 1e6 : cost; from.push_back(x); }
+    if (!have) { aim[0].sc = firstSum - aim[0].T; for (int q = 0; q < 64; q++) aim[0].sc -= aim[0].z[q]; for (int q = 1; q < 63; q++) if (!(dance >> q & 1)) aim[0].sc += price[q] * (3 - visitsLeft(aim[0], q) + (q == aim[0].pos)); from.push_back(aim[0]); }
+    float own = priceOf(a.v, price) - a.T;
+    for (int q = 0; q < 64; q++) own -= at[q];
+    own += firstSum;
+    string text = have ? "" : "(its climb is not in the list) ";
+    text += to_string(aim.size() - 1) + " jumps, " + to_string(PC(a.v.a) + PC(a.v.b) + PC(a.v.c)) + " visits:";
+    for (int width : widths) {
+      int lost = -1;
+      b.run(from, width, 40, 1e9, r, 0, 400, &aim, nullptr, &lost);
+      float top = 1e9;
+      int here2 = 0;
+      for (auto& y : b.found) if (y.second.low == lowSet) here2++, top = min(top, y.second.cost);
+      char t[100];
+      snprintf(t, sizeof t, "  %d: lost at %d, %d found, %+.0f", width, lost, here2, here2 ? own - top : -999.);
+      text += t;
+    }
+    return text;
+  }
   void compare(const vector<Move>& tour, int L) {
     Column a, c;
     if (!split(tour, L, a, c)) { printf("  the tour cannot be split\n"); return; }
@@ -526,8 +585,17 @@ struct Search {
     double top = -1e9;
     if (!order.empty()) {
       sort(order.begin(), order.end());
-      const size_t n = min<size_t>(order.size(), 1200);
-      for (size_t i = 800; i < n; i++) swap(order[i], order[i + rng(r) % (order.size() - i)]);
+      // The cheapest two of every shape first. (Until 2026-12-30 it was the 800 cheapest of all and 400 others. For a board whose dance squares need a certain climb that was often none at all, and
+      // a third of the boards of known tours was given up because no way was found.)
+      static const bool byShape = !getenv("OLDSTARTS");
+      size_t first = byShape ? 0 : min<size_t>(order.size(), 800);
+      if (byShape) {
+        static thread_local vector<int8_t> had;
+        had.assign(climbShapes, 0);
+        for (size_t i = 0; i < order.size(); i++) if (auto& h = had[climbs[order[i].second].shape]; h < 2) h++, swap(order[first++], order[i]);
+      }
+      const size_t n = min<size_t>(order.size(), max<size_t>(1200, first + 200));
+      for (size_t i = first; i < n; i++) swap(order[i], order[i + rng(r) % (order.size() - i)]);
       vector<State> from;
       for (size_t i = 0; i < n; i++) {
         State s = climbs[order[i].second].s;
@@ -827,6 +895,9 @@ struct Search {
           continue;
         }
         if (still > (drill ? 8 : 4)) break;
+        // The columns at hand already make a mixture above the goal, so this node cannot be closed: branch as soon as the prices are reasonable
+        static const bool early2 = !getenv("ROOT") && !getenv("LATEBRANCH");
+        if (early2 && !drill && value >= goal() + 1 && (bound - value < 8 || round >= (n.depth ? 14 : 30))) break;
         array<float, 64> p{};
         for (size_t i = 0; i < lp.square.size(); i++) p[lp.square[i]] = max(0., lp.y[i]);
         const float own = still == 0 ? .35f : still == 1 ? .6f : 1.f;   // prices between the best ones so far and those of the linear program
@@ -911,6 +982,7 @@ int main(int argc, char** argv) {
   vector<unique_ptr<WalkNet2>> nets;
   { stringstream ss(argv[4]); for (string x; getline(ss, x, ',');) { nets.push_back(make_unique<WalkNet2>()); if (!nets.back()->load(x)) return printf("cannot read %s\n", x.c_str()), 1; } }
   { stringstream ss(argv[5]); unordered_set<u64> known; for (string fn; getline(ss, fn, ',');) { ifstream f(fn); for (string l; getline(f, l);) if (l[0] == '(') { Climb c; c.m = parseMoves(l); if (!c.m.empty() && replay(c.m, c.s) && known.insert(hashState(c.s)).second) climbs.push_back(c); } } }
+  numberShapes(climbs);
   const int hopBreaks = getenv("HOPS") ? atoi(getenv("HOPS")) : 0;
   Walk2::gift = 0;
   merge_options(3, nullptr, getenv("SAME") ? atoi(getenv("SAME")) : 12, 6);
@@ -1392,6 +1464,11 @@ int main(int argc, char** argv) {
         continue;
       }
       if (getenv("COMPARE")) { s->compare(starts[k].tours[0], starts[k].L); continue; }
+      if (getenv("WAYTEST")) {
+        stringstream levels(getenv("WAYTEST"));
+        for (string x; getline(levels, x, ',');) { const string t2 = s->wayTest(starts[k].tours[0], starts[k].L, atof(x.c_str()), {300, 1000, 3000, 10000}); lock_guard<mutex> g(mu); printf("%s, %s a visit: %s\n", starts[k].name.c_str(), x.c_str(), t2.c_str()), fflush(stdout); }
+        continue;
+      }
       if (lessonFile) for (auto& m : starts[k].tours) { Column a, c; int16_t at[64]; int e, T, D, L = starts[k].L; for (L = 28; L < (int)m.size(); L++) if (m[L].w && Search::boardAt(m, L, starts[k].spec.dance, at, e, T, D)) break; if (L < (int)m.size() && s->split(m, L, a, c)) s->add(move(a)), s->add(move(c)); }
       const double top = s->run(limit);
       if (!s->bench.empty()) s->measure();
