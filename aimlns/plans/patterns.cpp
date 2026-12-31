@@ -570,11 +570,12 @@ struct Solver {
     sort(order.begin(), order.end());
     // The cheapest two of every shape first: there are only 643 shapes, and a board may need a certain one. (Until 2026-12-30 it was the cheapest ones of all, and some by chance.)
     static const bool byShape = !getenv("OLDSTARTS");
+    static const int perShape = getenv("PERSHAPE") ? atoi(getenv("PERSHAPE")) : 12;   // with 2 the best way to a board was missing in one of ten cases, because the climbs of a shape differ in the squares they use (until 2026-12-30, 19:00)
     if (byShape) {
       static thread_local vector<int8_t> had;
       had.assign(climbShapes, 0);
       size_t first = 0;
-      for (size_t i = 0; i < order.size(); i++) if (auto& h = had[climbs[order[i].second].shape]; h < 2) h++, swap(order[first++], order[i]);
+      for (size_t i = 0; i < order.size(); i++) if (auto& h = had[climbs[order[i].second].shape]; h < perShape) h++, swap(order[first++], order[i]);
       cheap = first, others = min<size_t>(others, 200);
       if (starts > 0 && uniform01(r) < .85) cheap = min<size_t>(first, starts), others = min<size_t>(others, starts / 6);
     }
@@ -1044,7 +1045,10 @@ struct Solver {
             string s;
             int at = walk->square;
             for (auto& x : steps) { if (x.first > 1) s += " " + nm(at) + ":" + to_string(x.first); at = x.second; }
-            printf("not followed: %s |%s | %zu of %d\n", p->name.c_str() + 25, s.c_str(), path.size(), (int)count_if(steps.begin(), steps.end(), [](auto& x) { return x.first > 0; })), fflush(stdout);
+            string t = "at " + nm(Lab2::lostFrom ? steps[Lab2::lostFrom - 1].second : walk->square);
+            { State u = boardOf(walk->low, walk->square), o; const auto group = [&](int q) { const int up2 = *max_element(u.z, u.z + 64), low2 = *min_element(u.z, u.z + 64); return u.z[q] == low2 ? "L" : up2 - low2 <= 2 && u.z[q] == up2 ? "U" : "+" + to_string(u.z[q] - low2); };
+              for (int i = 0; i <= min<int>(Lab2::lostTo, steps.size() - 1); i++) { u.b0 = u.b1 = ~0ULL; if (i >= Lab2::lostFrom) t += "(" + group(u.pos) + (steps[i].first ? ",opp " + group(63 - u.pos) : "") + ") " + (steps[i].first ? "wait " + to_string(steps[i].first) + " " : "") + ">" + nm(steps[i].second); if (!::step(u, steps[i].first, steps[i].second, o)) break; u = o; } t += "(" + group(u.pos) + ")"; }
+            printf("not followed: %s |%s | %zu of %d | %s | %s offset %d, stray %d\n", p->name.c_str() + 25, s.c_str(), path.size(), (int)count_if(steps.begin(), steps.end(), [](auto& x) { return x.first > 0; }), t.c_str(), dance >> steps[Lab2::lostTo].second & 1 ? "dance square," : "", path.back().offset, path.back().stray), fflush(stdout);
           }
         }
       }
@@ -1654,9 +1658,10 @@ int main(int argc, char** argv) {
   }
   // SETS=FILE: rows that begin with a set of dance squares (hex); every pattern of PATTERNS with each of them. Points that leave the dance go with their level. USED="f8,a3;f7,f8": the same
   // with climbs that use these dance squares
-  if (getenv("PATTERNS")) {
+  if (getenv("PATTERNS") || getenv("PATTERNSFILE")) {   // names, separated by semicolons; the file is for more than the environment can hold
     vector<string> given;
-    { stringstream ss(getenv("PATTERNS")); for (string x; getline(ss, x, ';');) if (x.size() > 20) given.push_back(x); }
+    { stringstream ss(getenv("PATTERNS") ? getenv("PATTERNS") : ""); for (string x; getline(ss, x, ';');) if (x.size() > 20) given.push_back(x); }
+    if (getenv("PATTERNSFILE")) { ifstream f(getenv("PATTERNSFILE")); for (string l; getline(f, l);) { stringstream ss(l); for (string x; getline(ss, x, ';');) if (x.size() > 20) given.push_back(x); } }
     for (auto& x : given) addNamed(x);
     auto first3 = [](const string& x) { stringstream ss(x); string a, b2, c; ss >> a >> b2 >> c; return a + " " + b2 + " " + c; };
     if (getenv("SETS")) { ifstream f(getenv("SETS")); for (string l; getline(f, l);) for (auto& x : given) addNamed(first3(x) + " " + l.substr(0, 16)); }
@@ -2132,6 +2137,7 @@ int main(int argc, char** argv) {
     struct Sum { long n = 0, none = 0, good = 0; double gap = 0, ms = 0; };
     map<array<int, 3>, Sum> sums;
     long done = 0, better = 0, made[2] = {};
+    atomic<long> goodAll{0}, badAll{0};
     double told = seconds();
     vector<thread> th;
     for (int t = 0; t < threads; t++) th.emplace_back([&, t] {
@@ -2141,6 +2147,7 @@ int main(int argc, char** argv) {
       for (auto& l : lines) s->lines.push_back(l.get());
       s->b.net = lines[0].get();
       Fitter f;
+      struct Tell { Solver& s; atomic<long>&g, &b; ~Tell() { g += s.goodWalks, b += s.badWalks; } } atEnd{*s, goodAll, badAll};
       while (seconds() - t0 < hours * 3600 && access((out + ".STOP").c_str(), F_OK)) {
         const long k = next++;
         if (test && k >= most) break;
@@ -2166,7 +2173,8 @@ int main(int argc, char** argv) {
             got.push_back({{kind, k2, w}, v, (threadSeconds() - t1) * 1000}), top = max(top, v), Fitter::fresh(*s);
           }
           lock_guard<mutex> g(mu);
-          if (getenv("FITWHY")) { bool any = false; for (auto& [id, v, ms] : got) any |= v > -1e8; if (!any) printf("nothing found: kind %d, %d minutes, %d too many, %s, board %016llx %s, way of %zu jumps, climb of %d: %s\n", kind, y.x.T, y.x.over, y.p->name.c_str(), (unsigned long long)half->low, nm(half->square).c_str(), y.x.way->m.size(), y.x.way->parts, movesText(y.x.way->m).c_str()); }
+          if (getenv("FITGAPS")) { string t; double most2 = -1e9; for (auto& [id, v, ms] : got) t += " " + to_string((int)(v - own)), most2 = max(most2, v); if (most2 < own - 3) printf("behind: kind %d, %d minutes, %d too many, %s, board %016llx %s, the own one is better by%s | climb of %d: %s\n", kind, y.x.T, y.x.over, y.p->name.c_str(), (unsigned long long)half->low, nm(half->square).c_str(), t.c_str(), y.x.way->parts, movesText(walks ? y.x.walk->m : y.x.way->m).c_str()); }
+          if (getenv("FITWHY")) { bool any = false; for (auto& [id, v, ms] : got) any |= v > -1e8; if (!any) printf("nothing found: kind %d, %d minutes, %d too many, %s, board %016llx %s, way of %zu jumps, climb of %d: %s\n", kind, y.x.T, y.x.over, y.p->name.c_str(), (unsigned long long)half->low, nm(half->square).c_str(), y.x.way->m.size(), y.x.way->parts, movesText(walks ? y.x.walk->m : y.x.way->m).c_str()); }
           for (auto& [id, v, ms] : got) { auto& z = sums[id]; z.n++, z.none += v < -1e8, z.good += v > top - 1, z.gap += min(100., top - v), z.ms += ms; }
           continue;
         }
@@ -2184,6 +2192,7 @@ int main(int argc, char** argv) {
       }
     });
     for (auto& x : th) x.join();
+    printf("walks found: %ld could be played, %ld not\n", goodAll.load(), badAll.load());
     static const char* const names4[] = {"way for a walk", "walk for a way", "ways, groups open", "walks, groups open"};
     for (auto& [k, y] : sums) printf("%-20s network %d width %4d: %ld cases, nothing found %.1f%%, as good as the best %.1f%%, minutes behind %.1f, %.0f ms\n", names4[k[0]], k[1], k[2], y.n, 100. * y.none / y.n, 100. * y.good / y.n, y.gap / y.n, y.ms / y.n);
     if (!test) printf("%ld questions, a better answer found for %.0f%%; %ld and %ld lessons\n", done, 100. * better / max(1L, done), made[0], made[1]);

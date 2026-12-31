@@ -21,6 +21,7 @@ struct Lab2 {
     reverse(r.begin(), r.end());
     return r;
   }
+  static inline thread_local int lostFrom = 0, lostTo = 0;   // steps of the first move that translate() did not know
   // positions of a walk given as steps (levels to wait, next square); false if some part of it is not a move of walk2.h
   static bool translate(Walk2& w, const vector<pair<int, int>>& st, int p0, int exchanges, vector<Walk2::Pos>& path, u64 low = 0) {   // low: dance squares that start in the lower group, for open groups
     vector<int> a{p0}, wait;
@@ -51,14 +52,14 @@ struct Lab2 {
         if ((n.waited && n.pos == a[j] && n.v0 == v0 && n.v1 == v1 && wait[j] == 1) || (!n.waited && n.pos == a[j + 1] && n.v0 == x0 && n.v1 == x1 && w.acts[n.act].levels == wait[j]))
           if (hit < 0 || n.score > w.next[hit].score) hit = i;
       }
-      if (hit < 0) return false;
+      if (hit < 0) { lostFrom = k, lostTo = j; return false; }
       s = w.next[hit], waited = s.waited, k = waited ? j : j + 1;
       path.push_back(s);
     }
     return false;
   }
   static bool same(const Walk2::Pos& a, const Walk2::Pos& b) {
-    return a.v0 == b.v0 && a.v1 == b.v1 && a.y == b.y && a.pos == b.pos && a.offset == b.offset && a.more == b.more && a.waited == b.waited && a.mids == b.mids && a.stray == b.stray && a.strayAt == b.strayAt && a.lost == b.lost && a.did == b.did && a.late == b.late && a.up == b.up;
+    return a.v0 == b.v0 && a.v1 == b.v1 && a.y == b.y && a.pos == b.pos && a.offset == b.offset && a.more == b.more && a.waited == b.waited && a.mids == b.mids && a.stray == b.stray && a.strayAt == b.strayAt && a.extra == b.extra && a.fresh == b.fresh && a.lost == b.lost && a.did == b.did && a.late == b.late && a.up == b.up;
   }
   static Rival rival(const Walk2& w, const Walk2::Pos& s, float weight) {
     Rival x;

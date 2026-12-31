@@ -13,10 +13,10 @@ import sys
 rows=[l.rstrip('\n').split('\t') for l in open(sys.argv[1])]
 rows.sort(key=lambda c:(int(c[11]),-int(c[12]),-int(c[0])))
 rows=[c for c in rows if len(c[9])>20]
-open(sys.argv[2],'w').write(';'.join(c[9] for c in rows if int(c[11])<30 or float(c[2])<.5)[:120000].rsplit(';',1)[0]+'\n')
+open(sys.argv[2],'w').write(';'.join(c[9] for c in rows if int(c[11])<30 or float(c[2])<.5)[:3000000].rsplit(';',1)[0]+'\n')
 PY
   fi
-  [ -e $P/xs$r.scan ] || NETS=X$r T=${SCANT:-22} STARTS=0 WALKS=${WALKS:-40} WAYFIX=${WAYFIX:-30} MOSTTIME=${MOSTTIME:-4} NEARMOST=5 NEARPER=${NEARPER:-250} SPREADAFTER=30 NEAR=${NEAR:-130} UNIT=5 LOOK=3 FIRSTSHARE=.5 BIN=${BIN:-patterns_n} bash $P/bar.sh xs$r $3 $5 $NAMES > /dev/null 2>&1
+  [ -e $P/xs$r.scan ] || NETS=X$r T=${SCANT:-22} STARTS=0 WALKS=${WALKS:-40} WAYFIX=${WAYFIX:-30} MOSTTIME=${MOSTTIME:-4} NEARMOST=5 NEARPER=${NEARPER:-250} SPREADAFTER=30 NEAR=${NEAR:-130} UNIT=5 LOOK=3 FIRSTSHARE=${FIRST:-.5} BIN=${BIN:-patterns_n} bash $P/bar.sh xs$r $3 $5 $NAMES > /dev/null 2>&1
   echo "== round $r $(date +%H:%M): $(awk -F'\t' '{print $12}' $P/xs$r.scan | sort -n | uniq -c | head -8 | awk '{printf "%s with %s, ", $1, $2}') legal: $(cut -f1 $P/xs$r.scan | sort -nr | head -1)"
   awk -F'\t' '$12<=2' $P/xs$r.scan | sort -t$'\t' -k12,12n -k13,13nr | awk -F'\t' '{print "   " $12" "$13" "$3" min, legal "$1" "$10}' | head -20
   [ -e $P/selfscan.STOP ] && exit
