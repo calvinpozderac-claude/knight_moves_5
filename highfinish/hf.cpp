@@ -104,6 +104,12 @@ struct Eval {
     }
     return lim + 1;
   }
+  // the same with the visits that the walk to a1 takes; only if a1 can be reached without waiting
+  int refined(const S& s, int c2) {
+    int D = X - s.h[63]; if (D <= 0) return c2; S t = s;
+    if (s.p) { int prev[64], ord[64], no; sparing(s, prev, ord, no); if (prev[0] == -2) return c2; for (int x = 0; x != s.p; x = prev[x]) t.v[x]--; t.p = 0; }
+    sit(t, D); return max(c2, leg(t, 0, t.h[0], 63, X, WR, WL, 60));
+  }
   double cost(const S& s, int lim, short* memo) {
     int CMAX = min(lim, ::CMAX);
     int D = X - s.h[63]; if (D < 0) return 1e6;
@@ -112,7 +118,7 @@ struct Eval {
     if (!s.v[0] && s.p != 0) return 1e6;
     // the way from a1 up to h8 is the same for all jumps after this wait, as long as the square keeps a visit
     int c2; if (memo && s.v[s.p] && *memo >= 0 && (*memo <= CMAX || true)) { c2 = *memo; if (c2 > CMAX) return 1e6; }
-    else { c2 = leg(s, 0, s.h[0] - D, 63, X, wr, wl, CMAX); if (memo && s.v[s.p]) *memo = c2; if (c2 > CMAX) return 1e6; }
+    else { S t = s; t.p = 0; sit(t, D); c2 = leg(t, 0, t.h[0], 63, X, wr, wl, CMAX); if (memo && s.v[s.p]) *memo = c2; if (c2 > CMAX) return 1e6; }
     int c1 = 0; if (s.p != 0) c1 = leg(s, s.p, s.h[s.p], 0, 0, wr, wl, CMAX - c2);
     if (c1 + c2 > CMAX) return 1e6;
     this->c1 = c1; this->c2 = c2;
