@@ -22,11 +22,12 @@ def solve(w,soft=True,tl=20):
     B=boards(w); P=[0]+[p for p,_ in w]+[63]; m=cp_model.CpModel(); vis={q:[] for q in range(64)}; cost=[]; A=[]
     for i in range(len(P)-1):
         s,g=P[i],P[i+1]; h=B[i]; X={}
+        if s==g: A.append(X); continue   # the first wait is on a1 itself
         for u,q,t in J:
             e=abs(abs(h[u]-h[q])-t)
-            if e>(1 if soft else 0) or q==s or u==g or (q==63 and g!=63) or u==63: continue
+            if e>(5 if soft else 0) or q==s or u==g or (q==63 and g!=63) or u==63: continue
             X[u,q]=m.NewBoolVar(''); 
-            if e: cost.append(X[u,q])
+            if e: cost.append(e*X[u,q])
         for q in range(64):
             I=[X[k] for k in X if k[1]==q]; O=[X[k] for k in X if k[0]==q]
             if q==s: m.Add(sum(O)==1)
@@ -53,7 +54,7 @@ def load(f,X,mx):
 if __name__=='__main__':
     import multiprocessing as mp, glob, collections
     X=int(sys.argv[1]); mx=float(sys.argv[2]); S={tuple(w):v for f in glob.glob('runs/elite*.txt') for v,w in load(f,X,mx)}; L=sorted(S,key=lambda w:S[w]); print(len(L),'plans')
-    with mp.Pool(4) as pool:
+    with mp.Pool(int(__import__('os').environ.get('WK','4'))) as pool:
         C=collections.Counter()
         for w,r in zip(L,pool.imap(solve,[list(w) for w in L])):
             if not r: C['none']+=1; continue

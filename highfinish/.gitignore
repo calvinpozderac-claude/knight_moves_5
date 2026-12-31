@@ -6,3 +6,6 @@ plan_show
 plan_new
 lds
 hf_new
+islands/
+found/
+__pycache__/

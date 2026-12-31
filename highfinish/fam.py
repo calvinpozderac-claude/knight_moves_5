@@ -1,4 +1,5 @@
-import sys,re; sys.path.insert(0,'../tools'); import sim
+# fam.py HEIGHT FILE...: the tours of that height, grouped by their first five waits
+import sys,re,os; sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','tools')); import sim
 from collections import Counter,defaultdict
 X=sys.argv[1]; F=defaultdict(list)
 for f in sys.argv[2:]:
