@@ -8,6 +8,11 @@
 #include <immintrin.h>
 #include <regex>
 using namespace std;
+#ifdef LIB
+#define TL static thread_local   // plan.cpp runs one beam per thread
+#else
+#define TL
+#endif
 typedef uint64_t u64; typedef int8_t i8; typedef uint8_t u8;
 static const int RAW[8][8] = {{9,8,10,12,11,8,10,17},{7,9,11,9,10,12,14,12},{4,7,5,8,8,6,13,10},{4,10,7,9,6,8,7,9},{2,6,4,2,5,9,8,11},{0,3,1,4,2,7,10,7},{1,2,0,1,2,5,7,6},{0,2,4,3,5,6,2,4}};
 int NN[64], NQ[64][20], ND[64][20];
@@ -16,7 +21,7 @@ struct S { i8 h[64]; u8 v[64]; u8 p; };   // v: visits left
 struct Mv { u8 d, q; int t; };             // d levels, t minutes
 struct Node { S s; int par; float sc; u64 key; vector<Mv> mv; int T = 0; };
 struct Cand { int par; u8 P, d, q, b, w; float sc; u64 key, ter; };
-int X, W, LAY; double WR = 2, WL = 1, A1P = 0, NOISE = 0.3, WVIS = 0.02; int FREE = 6, CMAX = 120, THR = 4, PERPOS = 0, PERTER = 3; double WALL = 1e9; double UPW = 0; int UPK = 2, BUCK = 1, KINDS = 2, CUT = 0, STALL = 12, TMIN = 180; string FROM;
+TL int X, W, LAY; TL double WR = 2, WL = 1, A1P = 0, NOISE = 0.3, WVIS = 0.02; int FREE = 6, CMAX = 120, THR = 4, PERPOS = 0, PERTER = 3; TL double WALL = 1e9; TL double UPW = 0; TL int UPK = 2, BUCK = 1, KINDS = 2, CUT = 0, STALL = 12, TMIN = 180; string FROM;
 __m512i JI[3][8], REV; u64 JM[3][8]; int NJ[3];
 static inline u64 mix(u64 x) { x += 0x9e3779b97f4a7c15ULL; x = (x ^ x >> 30) * 0xbf58476d1ce4e5b9ULL; x = (x ^ x >> 27) * 0x94d049bb133111ebULL; return x ^ x >> 31; }
 string nm(int q) { string s; s += 'a' + q % 8; s += '1' + q / 8; return s; }

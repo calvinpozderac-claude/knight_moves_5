@@ -34,9 +34,10 @@ float learn(Net& n, const Smp& m, float lr) {
 }
 Net* net; const size_t RING = 3000000; vector<Smp> ring; atomic<size_t> wr{0}; mutex mu;
 struct Seed { S s; vector<Mv> mv; int T; float sc; }; vector<Seed> pool; size_t pw = 0; const size_t PMAX = 20000;
-int TOP; double T0, SEC; atomic<long> nb{0}, nl{0}; double lossS = 0, lossB = 0; long lossN = 0; map<int, int> runsX, hitX, scr; map<int, double> lowX; int bestX = 0; set<string> known;
+int TOP; double T0, SEC; atomic<long> nb{0}, nl{0}; double lossS = 0, lossB = 0; long lossN = 0; map<int, int> runsX, hitX, scr, allX; map<int, double> lowX; int bestX = 0; set<string> known;
 double now() { return chrono::duration<double>(chrono::steady_clock::now().time_since_epoch()).count(); }
 struct C2 { int par; u8 P, d, q, b, w, c1, c2; float base, sc; u64 key, ter; };
+vector<vector<Mv>> seeds; double SEEDP = .7;
 int WIDTH; double WIDE = 0.03, LOW2 = .2, LOW1 = .3; vector<double> SIG = {0, 0, 1, 3};
 void worker(int id) {
   mt19937_64 R(random_device{}() + id * 1000003ULL); auto U = [&] { return (R() >> 11) * 0x1p-53; };
@@ -46,7 +47,10 @@ void worker(int id) {
     const int top = TOP; double r = U(); int X = top + (r < LOW2 ? -2 : r < LOW2 + LOW1 ? -1 : r < .92 ? 0 : 1); E->X = X;
     const int W = WIDTH * (U() < WIDE ? 12 : U() < .3 ? 3 : U() < .5 ? 1 : 0.4), M = 6 * W, PER = 1 + R() % 3; const double noise = (double[]){.3, 1, 2}[R() % 3], wv = (double[]){.01, .02, .05}[R() % 3], lam = nl < 300000 ? 0 : (double[]){.5, .8, .8, 1}[R() % 4]; const int fr = R() % 2 ? 3 : 6; const u64 salt = R(); const double sig = SIG[R() % SIG.size()]; double whim[64][4]; { normal_distribution<double> N(0, 1); for (auto& r : whim) for (double& x : r) x = sig * N(R); } vector<vector<float>> wh;
     L.clear(); info.clear(); wh.assign(1, vector<float>(1, 0.f)); Seed st; bool scratch = true;
-    if (U() < .5) { lock_guard<mutex> g(mu); if (pool.size() > 500) { size_t b = R() % pool.size(); int tn = R() % 6; for (int k = 0; k < tn; k++) { size_t c = R() % pool.size(); if (pool[c].sc < pool[b].sc) b = c; } st = pool[b]; scratch = false; } }
+    if (!seeds.empty() && U() < SEEDP) {   // the first jumps of a tour or of a near-solution
+      const vector<Mv>& m = seeds[R() % seeds.size()]; int n = m.size(), cut = n * (.15 + .85 * U()); for (int q = 0; q < 8; q++) for (int x = 0; x < 8; x++) st.s.h[x + 8 * (7 - q)] = RAW[q][x]; memset(st.s.v, 3, 64); st.s.v[63] = 1; st.s.v[0] = 2; st.s.p = 0; st.T = 0;
+      for (int i = 0; i < cut && m[i].q != 63; i++) { st.T += sit(st.s, m[i].d); st.s.p = m[i].q; st.s.v[m[i].q]--; st.mv.push_back(m[i]); } if (st.s.h[63] <= X) scratch = false; }
+    else if (U() < .9) { lock_guard<mutex> g(mu); if (pool.size() > 500) { size_t b = R() % pool.size(); int tn = R() % 6; for (int k = 0; k < tn; k++) { size_t c = R() % pool.size(); if (pool[c].sc < pool[b].sc) b = c; } st = pool[b]; scratch = false; } }
     if (!scratch && st.s.h[63] > X) scratch = true;
     if (scratch) { for (int q = 0; q < 8; q++) for (int x = 0; x < 8; x++) st.s.h[x + 8 * (7 - q)] = RAW[q][x]; memset(st.s.v, 3, 64); st.s.v[63] = 1; st.s.v[0] = 2; st.s.p = 0; st.mv.clear(); st.T = 0; }
     L.push_back({}); { Node n; n.s = st.s; n.par = -1; n.sc = 0; n.key = hashS(st.s); n.mv = st.mv; n.T = st.T; L[0].push_back(n); } info.push_back({C2{}}); info[0][0].base = 200;
@@ -87,15 +91,17 @@ void worker(int id) {
      for (auto [a, b] : hits) y[a][b] = -6;
     for (int l = n - 1; l > 0; l--) for (size_t i = 0; i < L[l].size(); i++) { float& t = y[l - 1][L[l][i].par]; t = min(t, y[l][i]); }
     long ns = 0; for (int l = 1; l < n; l++) {  for (size_t i = 0; i < L[l].size(); i++) { size_t k = wr.fetch_add(1) % RING; auto& x = info[l][i]; ring[k] = {L[l][i].s, (u8)X, (i8)(X - L[l][i].s.h[63]), x.c1, x.c2, y[l][i]}; ns++; } }
-    { lock_guard<mutex> g(mu); runsX[X]++; if (scratch) scr[X]++; if (hit && scratch) hitX[X]++; if (scratch) { if (!lowX.count(X)) lowX[X] = 99; lowX[X] = min(lowX[X], hit ? -3 : low); }
+    { lock_guard<mutex> g(mu); runsX[X]++; if (scratch) scr[X]++; if (hit) allX[X]++; if (hit && scratch) hitX[X]++; if (scratch) { if (!lowX.count(X)) lowX[X] = 99; lowX[X] = min(lowX[X], hit ? -3 : low); }
       for (int l = 1; l < n - 1; l++) for (int k = 0; k < 1 + (int)L[l].size() / 60; k++) { int i = R() % L[l].size(); for (int z = 0; z < 2; z++) { int j = R() % L[l].size(); if (y[l][j] < y[l][i]) i = j; } Seed sd{L[l][i].s, path(l, i), L[l][i].T, y[l][i]}; if (pool.size() < PMAX) pool.push_back(sd); else pool[pw++ % PMAX] = sd; } }
     nb++; double ls = 0, lb = 0; long cn = 0; size_t have = min<size_t>(wr, RING); if (have > 20000) for (long k = 0; k < 3 * ns; k++) { const Smp& m = ring[R() % have]; ls += learn(*net, m, 0.01f); double b = m.c1 + m.c2 + m.D - m.y; lb += b * b; cn++; }
     nl += cn; { lock_guard<mutex> g(mu); lossS += ls; lossB += lb; lossN += cn; }
   }
 }
 int main(int c, char** v) {
-  init(); SEC = atof(v[1]); int th = atoi(v[2]); WIDTH = atoi(v[3]); TOP = atoi(v[4]); if (getenv("LOW2")) LOW2 = atof(getenv("LOW2")); if (getenv("LOW1")) LOW1 = atof(getenv("LOW1")); if (getenv("WIDE")) WIDE = atof(getenv("WIDE")); if (getenv("SIG")) SIG = {atof(getenv("SIG"))}; string nf = c > 5 ? v[5] : "runs/net.bin"; T0 = now(); net = new (align_val_t(64)) Net; net->init(1); { ifstream f(nf, ios::binary); if (f && f.read((char*)net, sizeof *net)) { nl = 1000000; printf("network loaded\n"); } } ring.resize(RING); bestX = TOP - 1;
+  init(); SEC = atof(v[1]); int th = atoi(v[2]); WIDTH = atoi(v[3]); TOP = atoi(v[4]); if (getenv("LOW2")) LOW2 = atof(getenv("LOW2")); if (getenv("LOW1")) LOW1 = atof(getenv("LOW1")); if (getenv("WIDE")) WIDE = atof(getenv("WIDE")); if (getenv("SIG")) SIG = {atof(getenv("SIG"))}; string nf = c > 5 ? v[5] : "runs/net.bin"; T0 = now(); net = new (align_val_t(64)) Net; net->init(1); { ifstream f(nf, ios::binary); if (f && f.read((char*)net, sizeof *net)) { nl = 1000000; printf("network loaded\n"); } } ring.resize(RING); bestX = TOP - 1; if (getenv("SEEDP")) SEEDP = atof(getenv("SEEDP"));
+  regex re("\\((\\d+), ?([a-h])([1-8])\\)"); for (int i = 6; i < c; i++) { ifstream f(v[i]); string l; while (getline(f, l)) { S s; for (int r = 0; r < 8; r++) for (int x = 0; x < 8; x++) s.h[x + 8 * (7 - r)] = RAW[r][x]; s.p = 0; vector<Mv> m; size_t a = l.find('('); if (a == string::npos) continue; for (sregex_iterator k(l.begin() + a, l.end(), re), e; k != e; ++k) { int tm = stoi((*k)[1]), n = 0; for (int j = 0; j < 64; j++) n += s.h[j] == s.h[s.p] && j != 63 - s.p; int q = (*k)[2].str()[0] - 'a' + 8 * ((*k)[3].str()[0] - '1'); if (tm) sit(s, tm / n); m.push_back({(u8)(tm / n), (u8)q, tm}); s.p = q; } if (m.size() > 9) seeds.push_back(m); } }
+  printf("%zu openings\n", seeds.size());
   vector<thread> t; for (int i = 0; i < th; i++) t.emplace_back(worker, i);
-  thread rep([&] { double last = now(); while (now() - T0 < SEC) { this_thread::sleep_for(chrono::seconds(1)); if (now() - last < 60) continue; last = now(); lock_guard<mutex> g(mu); printf("%4.0fs beams %ld lessons %ldk rmse %.2f (ramp cost alone %.2f) pool %zu |", now() - T0, nb.load(), nl.load() / 1000, sqrt(lossS / max(1L, lossN)), sqrt(lossB / max(1L, lossN)), pool.size()); for (auto& [x, r] : runsX) printf(" X=%d: %d runs, from the empty board %d/%d, low %.0f;", x, r, hitX[x], scr[x], lowX.count(x) ? lowX[x] : 99); printf("\n"); fflush(stdout); lossS = lossB = 0; lossN = 0; lowX.clear(); hitX.clear(); scr.clear(); runsX.clear(); ofstream(nf, ios::binary).write((char*)net, sizeof *net); } });
+  thread rep([&] { double last = now(); while (now() - T0 < SEC) { this_thread::sleep_for(chrono::seconds(1)); if (now() - last < 60) continue; last = now(); lock_guard<mutex> g(mu); printf("%4.0fs beams %ld lessons %ldk rmse %.2f (ramp cost alone %.2f) pool %zu |", now() - T0, nb.load(), nl.load() / 1000, sqrt(lossS / max(1L, lossN)), sqrt(lossB / max(1L, lossN)), pool.size()); for (auto& [x, r] : runsX) printf(" X=%d: %d/%d (from the empty board %d/%d, low %.0f);", x, allX[x], r, hitX[x], scr[x], lowX.count(x) ? lowX[x] : 99); printf("\n"); fflush(stdout); lossS = lossB = 0; lossN = 0; lowX.clear(); hitX.clear(); scr.clear(); allX.clear(); runsX.clear(); ofstream(nf, ios::binary).write((char*)net, sizeof *net); } });
   for (auto& x : t) x.join(); rep.join(); ofstream(nf, ios::binary).write((char*)net, sizeof *net);
 }
