@@ -67,6 +67,12 @@ struct Fitter {
   bool better(const FitPair& a, const FitPair& b) const { return lambda > 0 ? value(a) != value(b) ? value(a) > value(b) : a.over < b.over : closer(a, b); }
   static float normal(u64& r) { return (float)(sqrt(-2 * log(max(1e-12, uniform01(r)))) * cos(6.283185307 * uniform01(r))); }
   int excess(const Column& a, const Column& c) const { int over = 0; for (int q = 1; q < 63; q++) if (!(p->dance >> q & 1)) over += max(0, times(a.v, q) + times(c.v, q) - 3); return over; }
+  // Which squares are scarce in this pattern? A running mean over the pairs that come nearest: 25 minutes for a square that is visited too often, 8 for one with all its visits used, 0 for others. In a part
+  // of the questions this is added to the price of every visit there, so that both halves turn to the squares that have visits left. (SCARCE=0: never)
+  float scarce[64] = {};
+  static inline const float scarceShare = getenv("SCARCE") ? atof(getenv("SCARCE")) : .6f;
+  void learnScarce(const FitPair& x) { for (int q = 1; q < 63; q++) if (!(p->dance >> q & 1)) { const int k = times(x.way->v, q) + times(x.walk->v, q); scarce[q] += .02f * ((k > 3 ? 25 : k == 3 ? 8 : 0) - scarce[q]); } }
+  void addScarce(Duals& d, u64& r) { if (uniform01(r) >= scarceShare) return; const float w = 1.2f * (float)uniform01(r); for (int q = 1; q < 63; q++) if (!(p->dance >> q & 1)) for (auto& b : d.by) b[q] += w * scarce[q]; }
   atomic<int> hope{0};           // minutes of the best pair so far, 40 less for every visit too many
   // With a bar that does not move (CUTFROM in SCAN): how close has this pattern come to a tour of so many minutes? The fewest visits too many, the longest pair that has them, and when it came
   int fewest = 99, fewestT = 0;
@@ -138,6 +144,7 @@ struct Fitter {
     if (x.way && note && x.over <= nearMost && x.T >= nearLeast && x.T <= longest && notes[x.over] < nearPer && noted.insert(mixKey(keyOf(*x.way), keyOf(*x.walk))).second) notes[x.over]++, note(*this, x);
     if (!x.way || x.T < cut || ((int)elite.size() >= room && !better(x, elite.back()))) return;
     x.dance = p->dance;
+    if (x.over <= fewest + 1) learnScarce(x);
     int alike = 0;   // at most twelve of one board
     for (auto& y : elite) if (y.walk->low == x.walk->low && y.walk->square == x.walk->square) { if (y.T == x.T && y.over == x.over && y.walk->v == x.walk->v && y.way->v == x.way->v) return; alike += !better(x, y); }
     if (alike >= 12) return;
@@ -155,6 +162,7 @@ struct Fitter {
     Duals d;
     const float base = 6 * (float)uniform01(r), soft = 55 + 35 * (float)uniform01(r);
     for (int q = 1; q < 63; q++) if (!(p->dance >> q & 1)) { const int k = times(c->v, q); for (int j = 0; j < 3; j++) d.by[j][q] = j >= 3 - k ? soft : base; }
+    addScarce(d, r);
     begin(s), s.add(c, false), s.findWays(d, n, wayFix ? wayFix : wayWide, 0), harvest(s);
     x.walk = c;
     vector<Col> halves{c};
@@ -233,6 +241,7 @@ struct Fitter {
       Duals e;
       const float base = 3 * (float)uniform01(r), soft = 34 + 14 * (float)uniform01(r);
       for (int q = 1; q < 63; q++) if (!(p->dance >> q & 1)) { const int k = times(a->v, q); for (int j = 0; j < 3; j++) e.by[j][q] = j < k ? soft : base; }
+      addScarce(e, r);
       begin(s), s.add(a, false);
       const bool general = generalShare > 0 && uniform01(r) < generalShare;
       if (general) generalWalks(s, a, 24, false); else s.findWalks(e, m, walkFix ? walkFix : walkWide, 0);
@@ -285,6 +294,7 @@ struct Fitter {
     if (counting) how = {"ways", bin("ways, open", 100 * opens[open], 1), PC(n.squares) == 1 ? "ways, same square" : "ways, any square", wide ? wide > 4 ? "ways, much noise" : "ways, noise" : "ways, no noise", bin("ways, soft", soft, 10), bin("ways, base", base, 1)};
     for (int q = 1; q < 63; q++) if (!(p->dance >> q & 1)) { const int k = times(x.walk->v, q); const float z = wide * normal(r); for (int j = 0; j < 3; j++) d.by[j][q] = max(0.f, (j >= 3 - k ? soft : base) + z); d.at[q] = 6 * normal(r); }
     for (int q = 0; q < 64; q++) if (p->dance >> q & 1) d.low[q] = 5 * normal(r);
+    addScarce(d, r);
     s.findWays(d, n, wayWide, 0), followWays(s, d, x.over);
   }
   // walks that avoid what the way has used up
@@ -310,6 +320,7 @@ struct Fitter {
     if (counting) how = {"walks", bin("walks, open", 100 * opens[open], 1), stay ? "walks, same square" : "walks, any square", wide ? wide > 4 ? "walks, much noise" : "walks, noise" : "walks, no noise", bin("walks, soft", soft, 5), bin("walks, base", base, 1)};
     for (int q = 1; q < 63; q++) if (!(p->dance >> q & 1)) { const int k = times(x.way->v, q); const float z = wide * normal(r); for (int j = 0; j < 3; j++) d.by[j][q] = max(0.f, (j < k ? soft : base) + z); d.at[q] = stay ? 0 : 6 * normal(r); }
     for (int q = 0; q < 64; q++) if (p->dance >> q & 1) d.low[q] = 5 * normal(r);
+    addScarce(d, r);
     if (!hopIds.empty() && uniform01(r) < .5) { { lock_guard<mutex> g(mu); s.oneHop = hopIds[pickHop(r)]; } s.findWalks(d, n, walkWide, 0), s.oneHop = -1; }
     else s.findWalks(d, n, walkWide, 0);
     followWalks(s, d);

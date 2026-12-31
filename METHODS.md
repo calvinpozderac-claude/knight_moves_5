@@ -330,11 +330,39 @@ rules, and the way to long tours becomes smooth: from an empty board, islands re
 board.) A legal tour of more than 10,395 minutes would have been better than that end. At a price of 55 minutes they end at 10,382.
 The tour of 10,435 minutes does something that the walk search has no name for: a wait on e6 leaves d3 one level above the upper group, the exchange (two levels, on h3) lifts a6 to the same height, and one wait on d3 brings both back.
 
+## The same questions again, with better answers (evening of 2026-12-30)
+
+**The loop.** `selfscan.sh` repeats scan, lessons and training. After four rounds the search needs half a minute for what took it an hour in the morning, and every pattern has settled at a number of visits too many that later rounds do not
+lower any more. For tours of 10,383 minutes and more, over about 4,000 patterns:
+
+| Visits too many | Patterns |
+|---|---|
+| 0 | none |
+| 1 | the best one, `ULLUUULULLLLULL LLU` (10,391 minutes), and `ULLUUULULLLUULL LUU` with h8 in the upper group (10,387), which was thought to be hopeless |
+| 2 | about ten, among them four with other dance squares |
+| 3 | about twenty |
+
+240 groupings picked by chance do not have a single pair of halves with 10,200 minutes, however many visits too many are allowed.
+
+**Two independent deep runs** (`deep.sh`, 15 minutes of the processor for each of the 13 closest patterns, twice): 70 to 100 % of the boards with one or two visits too many are found by both. Over 31 runs, the best pattern has shown
+46 boards that lack a single visit; new ones still turn up, but only one in fifteen of those that a run finds is new.
+
+**Blind spots found on the way**
+- *Climbs.* The way search began with the two cheapest climbs of every kind. Climbs of one kind leave the same heights but use other squares, so for one board in ten the best way was missing, always by exactly one visit. With 40 of every kind it
+  is there in 98 of 100 cases, with all of them in 99.5.
+- *Exchanges.* Only the cheapest way to the square of the exchange was tried. Now three.
+- *Two squares left behind on one level* (see above) are now part of the walk search (`LEAVE` and `extra` in `walk2.h`).
+- *Longer ways between two waits* (four jumps) and prices for squares that are scarce in the whole pattern (`SCARCE`) change nothing.
+- `FITGAPS=1` and `FITFOLLOW=1` print every question for which a wide beam misses a known answer, and why. That finds such faults at once; before, they looked like properties of the puzzle.
+
+**The general search says the same.** One beam of 300,000 positions from the first jump, with visits for 40 minutes: 10,395 (that is 10,435 with one bought visit) in every run, from an empty board. With visits for 55 minutes: 10,382. If the beam finds the best
+that there is, no legal tour can be longer than 10,382, because a legal tour costs nothing extra in that game. That is an argument, not a proof: a beam can miss things, and its network has learned from known tours.
+
 ## What comes next
 
-1. `SCAN` over all 537 patterns of the 100,000 tours stored so far and their neighbours, then over all 18,216 sets of dance squares. The old map of the patterns was drawn by blind networks.
-2. The same with hops in the dance, with other levels, and with h8 in the upper group.
-3. The tree of the best pattern for class 1, if the scan leaves nothing better to do.
+1. The general search from a random network and without any known tour, first in the real game and then with bought visits. Does it end at the same tours?
+2. Dances with hops with the new networks.
+3. The loop goes on with new patterns; `FITGAPS` for the walks.
 
 Closed since the morning: climbs without a dance visit or with one of the other colour (none with up to 28 jumps, the usual one has 23).
 

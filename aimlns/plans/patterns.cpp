@@ -570,7 +570,7 @@ struct Solver {
     sort(order.begin(), order.end());
     // The cheapest two of every shape first: there are only 643 shapes, and a board may need a certain one. (Until 2026-12-30 it was the cheapest ones of all, and some by chance.)
     static const bool byShape = !getenv("OLDSTARTS");
-    static const int perShape = getenv("PERSHAPE") ? atoi(getenv("PERSHAPE")) : 12;   // with 2 the best way to a board was missing in one of ten cases, because the climbs of a shape differ in the squares they use (until 2026-12-30, 19:00)
+    static const int perShape = getenv("PERSHAPE") ? atoi(getenv("PERSHAPE")) : 40;   // with 2 the best way to a board was missing in one of ten cases, because the climbs of a shape differ in the squares they use (until 2026-12-30, 19:00)
     if (byShape) {
       static thread_local vector<int8_t> had;
       had.assign(climbShapes, 0);
@@ -2174,6 +2174,25 @@ int main(int argc, char** argv) {
           }
           lock_guard<mutex> g(mu);
           if (getenv("FITGAPS")) { string t; double most2 = -1e9; for (auto& [id, v, ms] : got) t += " " + to_string((int)(v - own)), most2 = max(most2, v); if (most2 < own - 3) printf("behind: kind %d, %d minutes, %d too many, %s, board %016llx %s, the own one is better by%s | climb of %d: %s\n", kind, y.x.T, y.x.over, y.p->name.c_str(), (unsigned long long)half->low, nm(half->square).c_str(), t.c_str(), y.x.way->parts, movesText(walks ? y.x.walk->m : y.x.way->m).c_str()); }
+          if (getenv("FITFOLLOW") && !walks && top <= own + .5) {   // where does a wide beam lose the known way, and is it a matter of order or of the rules of the beam?
+            s->setGoal(d, n);
+            State u, o;
+            vector<State> aim;
+            const Column& way = *y.x.way;
+            bool ok = replay(vector<Move>(way.m.begin(), way.m.begin() + way.parts), u);
+            for (size_t i = way.parts; ok; i++) { aim.push_back(s->taken(u, n)); if (i == way.m.size()) break; ok = step(u, way.m[i].w / PC(atLevel(u.z, u.z[u.pos]) & ~(1ULL << (63 - u.pos))), way.m[i].q, o), u = o; }
+            auto from = s->firstStates(n, 800, 400);
+            const bool there = any_of(from.begin(), from.end(), [&](const State& x) { return LineBeam::alike(x, aim[0]); });
+            if (!there) from.push_back(aim[0]), from.back().sc = -1e6;
+            int lost = -1;
+            s->b.run(from, 1500, aim.size() + 1, 1e9, r, 0, 1500, &aim, nullptr, &lost);
+            double cheapest = -1e9;
+            for (auto& f2 : s->b.found) if (const auto& z2 = f2.second; !(z2.low & n.forceUp) && !(~z2.low & n.forceLow)) cheapest = max(cheapest, z2.T - (double)(z2.cost + z2.gain));
+            printf("own %.1f, the test's best %.1f, this beam's best %.1f; ", own, top, cheapest);
+            const int j = lost >= 1000 ? lost - 1000 : lost;
+            if (lost >= 0) { const State &a = aim[j], &c = aim[min<size_t>(j + 1, aim.size() - 1)]; const u64 g2 = atLevel(a.z, a.z[a.pos]) & ~(1ULL << (63 - a.pos)); const auto jd = judge(s->b.G, c.z, (c.b0 | c.b1) & ~s->b.G.dance & ~(1ULL << 63)); printf("lost %d of %zu, %s, climb %s; %s at %d waits %d levels, group %d, to %s; after it: ok %d groups %d, reach %d\n", j, aim.size(), lost >= 1000 ? "NOT A MOVE OF THE BEAM" : "ranked too low", there ? "known" : "NOT AMONG THE STARTS", nm(a.pos).c_str(), a.z[a.pos], a.z[a.pos] - c.z[a.pos], PC(g2), nm(c.pos).c_str(), jd.ok, jd.groups, reach(s->b.G, c).second); }
+            else printf("followed to the end; climb %s; cheapest %.0f\n", there ? "known" : "NOT AMONG THE STARTS", cheapest);
+          }
           if (getenv("FITWHY")) { bool any = false; for (auto& [id, v, ms] : got) any |= v > -1e8; if (!any) printf("nothing found: kind %d, %d minutes, %d too many, %s, board %016llx %s, way of %zu jumps, climb of %d: %s\n", kind, y.x.T, y.x.over, y.p->name.c_str(), (unsigned long long)half->low, nm(half->square).c_str(), y.x.way->m.size(), y.x.way->parts, movesText(walks ? y.x.walk->m : y.x.way->m).c_str()); }
           for (auto& [id, v, ms] : got) { auto& z = sums[id]; z.n++, z.none += v < -1e8, z.good += v > top - 1, z.gap += min(100., top - v), z.ms += ms; }
           continue;
