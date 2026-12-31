@@ -170,6 +170,11 @@ The dance (moves 92–179) is two interleaved groups two units apart. Each sit s
 
 The largest remaining loss is the climb: it visits dance points (a2, d5, f7 twice, f8, g8 twice) while bringing h8 down from 17. Those 7 visits are dance sits lost, worth roughly 500–600 minutes. The driver's visit-trial jobs penalise exactly those visits.
 
+## Highest finish (`highfinish/`)
+
+How high can h8 be when a tour of at least 180 minutes ends? Best: **24** (`highfinish/tours/high_24.txt`, 668 minutes, 128 moves; before: 19). It is not proven
+to be the limit. Method, results and how to continue on a bigger machine: `highfinish/HANDOFF.md`.
+
 ## Layout
 
 `METHODS.md` tells how all the tours were found, what each method takes for granted, and what comes next.
